@@ -1,0 +1,17 @@
+# 工作区与编辑器数据
+.workbuddy/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 采集过程与本地临时文件
+data/aj_communities.jsonl
+_test_*
+_check.js
+_edge_tmp/
+*.log
