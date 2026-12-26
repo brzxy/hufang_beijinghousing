@@ -1,0 +1,2168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>京房价舆图 · 北京二手住宅价格图谱</title>
+<script>
+window._TMapSecurityConfig = {
+  serviceHost: 'http://127.0.0.1:__WB_HTTP_PORT__/_TMapService/_wbt/__WB_TMAP_SECRET__',
+};
+</script>
+<script src="https://map.qq.com/api/gljs?v=1.exp&libraries=visualization"></script>
+<style>
+:root{
+  --bg-parchment:#f3eee4;
+  --bg-panel:#f7f2e8;
+  --bg-card:rgba(251,248,241,0.94);
+  --water-fill:#d6e0de;
+  --ink:#2b2622;
+  --ink-2:#5d554c;
+  --ink-3:#8d847a;
+  --vermilion:#b5452f;
+  --vermilion-deep:#9e2a20;
+  --gold:#c6952b;
+  --hairline:rgba(43,38,34,0.13);
+  --hairline-strong:rgba(43,38,34,0.22);
+  --shadow:0 10px 30px rgba(43,38,34,0.14),0 1px 2px rgba(43,38,34,0.08);
+  --serif:'Noto Serif SC','Songti SC','SimSun',serif;
+  --sans:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+  --calligraphy:'Ma Shan Zheng','STKaiti','KaiTi',var(--serif);
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;padding:0;}
+body{
+  font-family:var(--sans);color:var(--ink);background:var(--bg-parchment);
+  overflow:hidden;-webkit-font-smoothing:antialiased;
+}
+button,input{font:inherit;}
+button{cursor:pointer;}
+#atlas-shell{
+  width:100vw;height:100vh;height:100dvh;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;
+}
+
+/* ---------- 顶栏 ---------- */
+#nav-bar{
+  position:relative;z-index:40;
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:8px 16px;border-bottom:1px solid var(--hairline);
+  background:rgba(243,238,228,0.94);backdrop-filter:blur(8px);
+}
+.brand-group h1{display:flex;align-items:center;gap:10px;margin:0;font-size:1rem;line-height:1;white-space:nowrap;}
+.seal-mark{
+  font-family:var(--calligraphy);font-size:28px;font-weight:400;
+  color:var(--vermilion);line-height:1;letter-spacing:.02em;
+}
+.subtitle-mark{
+  font-family:var(--serif);font-size:11.5px;color:var(--ink-2);
+  letter-spacing:.08em;padding-left:10px;border-left:1px solid var(--hairline-strong);
+}
+.control-strip{display:flex;align-items:center;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;}
+.control-strip::-webkit-scrollbar{display:none;}
+.toolbar-divider{width:1px;height:18px;background:var(--hairline-strong);margin:0 3px;flex-shrink:0;}
+.action-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  padding:5.5px 11px;border-radius:999px;font-size:12px;font-weight:500;
+  white-space:nowrap;flex-shrink:0;border:1px solid var(--hairline);
+  background:rgba(255,255,255,.66);color:var(--ink);transition:background .15s,border-color .15s,color .15s;
+}
+.action-btn:hover{background:#fff;border-color:var(--hairline-strong);}
+.action-btn.is-active{background:var(--vermilion);color:#faf6ed;border-color:var(--vermilion);}
+.action-btn.accent{background:var(--ink);color:#faf6ed;border-color:var(--ink);}
+.action-btn .btn-svg{display:inline-block;vertical-align:-2px;flex-shrink:0;}
+.meta-chip{
+  display:inline-flex;align-items:center;gap:7px;font-family:var(--serif);
+  font-size:11px;color:var(--ink-2);letter-spacing:.04em;white-space:nowrap;
+}
+.meta-chip b{font-family:var(--sans);font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;}
+.meta-dot{width:5px;height:5px;border-radius:50%;background:var(--vermilion);}
+
+/* ---------- 主工作区 ---------- */
+#workspace-body{
+  display:grid;grid-template-columns:minmax(0,1fr) 356px;min-height:0;overflow:hidden;
+}
+#workspace-body.pane-collapsed{grid-template-columns:minmax(0,1fr) 0px;}
+#viewport-frame{position:relative;min-width:0;overflow:hidden;background:var(--water-fill);}
+#map{position:absolute;inset:0;width:100%;height:100%;}
+#map .tmap-ctrl-bottom-right{opacity:.72;}
+
+/* 地图上的板块/区域标注 */
+#label-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:6;}
+.map-label{
+  position:absolute;pointer-events:auto;transform:translate(-50%,-50%);
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 8px 3px 6px;border-radius:999px;
+  background:rgba(247,242,232,.9);border:1px solid rgba(43,38,34,.2);
+  box-shadow:0 2px 8px rgba(43,38,34,.1);backdrop-filter:blur(4px);
+  font-family:var(--serif);font-size:11.5px;color:var(--ink);white-space:nowrap;
+  cursor:pointer;transition:transform .12s,border-color .12s,background .12s;
+}
+.map-label:hover,.map-label.is-hover{
+  background:rgba(255,251,243,.98);border-color:var(--vermilion);
+  transform:translate(-50%,-50%) scale(1.06);z-index:12;
+}
+.map-label.is-selected{background:var(--vermilion);border-color:var(--vermilion-deep);color:#fffaf0;}
+.map-label .lbl-dot{width:5.5px;height:5.5px;border-radius:50%;background:var(--vermilion);flex-shrink:0;}
+.map-label.is-selected .lbl-dot{background:#fffaf0;}
+.map-label .lbl-price{font-family:var(--sans);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--ink-2);}
+.map-label.is-selected .lbl-price{color:rgba(255,250,240,.88);}
+.map-label.district-label{font-size:12.5px;font-weight:600;padding:4px 10px 4px 8px;}
+.map-label.station-label{
+  padding:2px 6px 2px 5px;font-size:10px;background:rgba(252,249,242,.9);
+  border-radius:5px;box-shadow:0 1px 4px rgba(43,38,34,.12);gap:4px;
+}
+.map-label.station-label .lbl-dot{width:4.5px;height:4.5px;background:var(--ink-2);}
+.map-label.station-label .lbl-price{display:none;}
+.map-label.station-label.is-hub{font-weight:600;border-color:rgba(43,38,34,.34);}
+.map-label.station-label.is-hub .lbl-dot{width:6px;height:6px;background:var(--vermilion);}
+.map-label.station-label.is-selected{background:var(--vermilion);border-color:var(--vermilion-deep);color:#fffaf0;}
+.map-label.station-label.is-selected .lbl-dot{background:#fffaf0;}
+/* 小区价签：按相对片区均价着色，青绿=偏低、朱砂=偏高 */
+.map-label.comm-label{
+  padding:2px 6px 2px 5px;font-size:10px;gap:4px;border-radius:4px;
+  background:rgba(252,249,242,.94);border:1px solid rgba(43,38,34,.22);
+  box-shadow:0 1px 4px rgba(43,38,34,.14);font-family:var(--sans);
+}
+.map-label.comm-label .lbl-dot{width:6px;height:6px;background:#8a7d6b;}
+.map-label.comm-label .lbl-price{font-size:9.5px;color:var(--ink-2);}
+.map-label.comm-label.is-low{border-color:rgba(46,116,102,.62);background:rgba(236,246,242,.95);}
+.map-label.comm-label.is-low .lbl-dot{background:#2e7466;}
+.map-label.comm-label.is-low .lbl-price{color:#2e7466;font-weight:600;}
+.map-label.comm-label.is-high{border-color:rgba(181,69,47,.42);}
+.map-label.comm-label.is-high .lbl-dot{background:#b5452f;}
+.map-label.comm-label.is-high .lbl-price{color:#a33d29;}
+.map-label.comm-label .lbl-tag{
+  font-size:8.5px;padding:0 3px;border-radius:2px;line-height:13px;
+  background:#2e7466;color:#f7fbf9;font-weight:600;letter-spacing:0;
+}
+.map-label.comm-label.is-selected{background:var(--vermilion);border-color:var(--vermilion-deep);color:#fffaf0;}
+.map-label.comm-label.is-selected .lbl-dot,.map-label.comm-label.is-selected .lbl-price{color:#fffaf0;background:#fffaf0;}
+.map-label.comm-label.is-selected .lbl-tag{background:rgba(255,250,240,.24);color:#fffaf0;}
+
+/* 宣纸薄纱 + 选中小区/新盘的定位浮签 */
+#paper-veil{position:absolute;inset:0;z-index:2;pointer-events:none;background:rgba(243,238,228,.16);}
+#focus-badge{
+  position:absolute;z-index:14;pointer-events:auto;display:none;
+  transform:translate(-50%,calc(-100% - 18px));
+  background:var(--vermilion);color:#fffaf0;border:1px solid var(--vermilion-deep);
+  border-radius:7px;padding:5px 10px;box-shadow:0 6px 18px rgba(43,38,34,.24);
+  font-family:var(--serif);font-size:12px;font-weight:700;white-space:nowrap;
+  cursor:pointer;
+}
+#focus-badge::after{
+  content:'';position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);
+  border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid var(--vermilion-deep);
+}
+#focus-badge small{font-family:var(--sans);font-size:10px;font-weight:400;opacity:.9;margin-left:6px;}
+
+/* 更新状态与弹窗 */
+#data-stamp{font-size:10px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.02em;}
+#act-refresh.is-loading svg{animation:spin 1s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.toast-msg{
+  position:fixed;left:50%;top:62px;transform:translateX(-50%);z-index:90;
+  background:rgba(32,28,24,.93);color:#f7f2e8;padding:8px 16px;border-radius:999px;
+  font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.24);display:none;
+}
+#update-modal{
+  position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;
+  background:rgba(32,28,24,.32);backdrop-filter:blur(3px);
+}
+#update-modal .um-card{
+  width:min(420px,90vw);background:var(--bg-panel);border:1px solid var(--hairline-strong);
+  border-radius:12px;box-shadow:0 18px 48px rgba(32,28,24,.28);padding:20px 22px;
+}
+#update-modal h3{font-family:var(--serif);font-size:18px;margin:0 0 4px;}
+#update-modal .um-sub{font-size:11px;color:var(--ink-3);margin-bottom:14px;}
+#update-modal .um-row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--hairline);font-size:11.5px;}
+#update-modal .um-row b{font-weight:600;font-variant-numeric:tabular-nums;}
+#update-modal .um-actions{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;}
+#update-modal .um-note{font-size:10.5px;line-height:1.7;color:var(--ink-3);margin-top:12px;}
+#update-modal code{background:rgba(43,38,34,.07);padding:1px 5px;border-radius:3px;font-size:10px;}
+
+/* 小区与新盘名录抽屉 */
+#directory-drawer{
+  position:fixed;top:0;right:0;bottom:0;width:min(520px,94vw);z-index:80;
+  background:var(--bg-panel);border-left:1px solid var(--hairline-strong);
+  box-shadow:-12px 0 40px rgba(32,28,24,.2);transform:translateX(105%);
+  transition:transform .22s ease;display:flex;flex-direction:column;
+}
+#directory-drawer.is-open{transform:translateX(0);}
+.dr-head{padding:16px 18px 10px;border-bottom:1px solid var(--hairline);}
+.dr-head-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.dr-head h3{font-family:var(--serif);font-size:18px;margin:0;letter-spacing:.04em;}
+.dr-close{width:26px;height:26px;border-radius:50%;border:1px solid var(--hairline);background:#fffdf8;color:var(--ink-2);font-size:15px;line-height:1;}
+.dr-tabs{display:flex;gap:6px;margin-top:12px;}
+.dr-tab{padding:5px 9px;border-radius:999px;border:1px solid var(--hairline);background:rgba(255,255,255,.6);font-size:11px;color:var(--ink-2);}
+.dr-tab.is-active{background:var(--ink);color:#faf6ed;border-color:var(--ink);}
+.dr-filters{display:flex;gap:6px;margin-top:10px;}
+.dr-input{flex:1;min-width:0;padding:6px 10px;border:1px solid var(--hairline);border-radius:7px;background:#fffdf8;font-size:11.5px;color:var(--ink);outline:0;}
+.dr-input:focus{border-color:var(--vermilion);}
+.dr-select{padding:6px 8px;border:1px solid var(--hairline);border-radius:7px;background:#fffdf8;font-size:11px;color:var(--ink-2);}
+.dr-body{flex:1;overflow-y:auto;padding:10px 16px 18px;scrollbar-width:thin;}
+.dr-summary{font-size:10.5px;color:var(--ink-3);margin-bottom:8px;display:flex;justify-content:space-between;}
+.dr-item{
+  display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;
+  padding:8px 10px;margin-bottom:5px;background:rgba(255,255,255,.62);
+  border:1px solid var(--hairline);border-radius:8px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.dr-item:hover{border-color:var(--vermilion);background:#fffdf8;}
+.dr-item .dr-name{font-size:12px;font-weight:600;color:var(--ink);}
+.dr-item .dr-meta{font-size:10px;color:var(--ink-3);margin-top:2px;}
+.dr-item .dr-price{font-family:var(--serif);font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;}
+.dr-item .dr-chg{font-size:10px;font-variant-numeric:tabular-nums;margin-top:2px;text-align:right;}
+.dr-group-title{font-family:var(--serif);font-size:11.5px;color:var(--vermilion);font-weight:700;margin:12px 0 6px;padding-bottom:4px;border-bottom:1px dashed var(--hairline);}
+.dr-nh-card{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
+.dr-nh-tile{background:rgba(255,255,255,.62);border:1px solid var(--hairline);border-radius:8px;padding:8px 10px;cursor:pointer;}
+.dr-nh-tile:hover{border-color:var(--vermilion);}
+.dr-nh-tile .k{font-size:10px;color:var(--ink-3);}
+.dr-nh-tile .v{font-family:var(--serif);font-size:16px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;}
+.dr-nh-tile .c{font-size:10px;margin-top:2px;}
+.dr-item .dr-pin{font-size:9.5px;color:var(--vermilion);margin-left:5px;opacity:0;transition:opacity .12s;}
+.dr-item:hover .dr-pin{opacity:1;}
+
+/* 板块志与站点志新增组件 */
+.loc-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:8px;padding:7px 10px;background:rgba(181,69,47,.06);
+  border:1px solid rgba(181,69,47,.18);border-radius:7px;font-size:10.5px;color:var(--ink-2);
+}
+.loc-bar b{color:var(--vermilion-deep);font-weight:600;}
+.loc-btn{
+  padding:3px 9px;border-radius:999px;border:1px solid var(--vermilion);
+  background:var(--vermilion);color:#fffaf0;font-size:10.5px;white-space:nowrap;flex-shrink:0;
+}
+.loc-btn:hover{background:var(--vermilion-deep);}
+.sample-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:10.5px;font-variant-numeric:tabular-nums;}
+.sample-table th{text-align:left;color:var(--ink-3);font-weight:400;padding:4px 4px;border-bottom:1px solid var(--hairline);white-space:nowrap;}
+.sample-table td{padding:5px 4px;border-bottom:1px dashed var(--hairline);color:var(--ink-2);}
+.sample-table td.num{text-align:right;color:var(--ink);font-weight:600;}
+.sample-table td.pri{text-align:right;color:var(--vermilion-deep);font-weight:600;}
+.market-strip{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;}
+.market-card{background:rgba(255,255,255,.55);border:1px solid var(--hairline);border-radius:8px;padding:9px 10px;}
+.market-card .mk-t{font-size:10px;color:var(--ink-3);}
+.market-card .mk-v{font-family:var(--serif);font-size:17px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;}
+.market-card .mk-s{font-size:10px;color:var(--ink-2);margin-top:3px;}
+
+.pill-row{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;}
+.line-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;padding:2px 7px;border-radius:4px;color:#fff;}
+.line-badge i{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.85);}
+.tag-badge{font-size:10px;padding:2px 7px;border-radius:999px;background:rgba(181,69,47,.1);color:var(--vermilion-deep);border:1px solid rgba(181,69,47,.2);}
+.kv-list{list-style:none;margin:8px 0 0;padding:0;}
+.kv-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed var(--hairline);font-size:11.5px;}
+.kv-list li span:first-child{color:var(--ink-3);}
+.kv-list li b{font-weight:600;font-variant-numeric:tabular-nums;}
+.dist-row{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:10.5px;}
+.dist-row .dr-k{width:58px;color:var(--ink-3);flex-shrink:0;}
+.dist-row .dr-track{flex:1;height:9px;border-radius:3px;background:rgba(43,38,34,.07);display:flex;overflow:hidden;}
+.dist-row .dr-seg{height:100%;border-right:1px solid rgba(255,255,255,.6);}
+.dist-row .dr-val{width:26px;text-align:right;color:var(--ink-2);font-variant-numeric:tabular-nums;}
+.dist-legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:9.5px;color:var(--ink-3);}
+.dist-legend i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:3px;vertical-align:-1px;}
+.line-strip{display:flex;flex-direction:column;gap:3px;margin-top:8px;max-height:190px;overflow-y:auto;padding-right:2px;}
+.line-stop{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:6px;padding:3px 6px;border-radius:5px;font-size:10.5px;cursor:pointer;}
+.line-stop:hover{background:rgba(181,69,47,.08);}
+.line-stop.is-here{background:rgba(181,69,47,.14);font-weight:600;}
+.line-stop .ls-dot{width:7px;height:7px;border-radius:50%;border:1.5px solid #faf6ed;box-shadow:0 0 0 1px rgba(43,38,34,.18);}
+.line-stop .ls-val{font-variant-numeric:tabular-nums;color:var(--ink-2);}
+.pane-shortcut{color:var(--vermilion);cursor:pointer;}
+.pane-shortcut:hover{text-decoration:underline;}
+
+/* 悬浮搜索 */
+#map-search-box{position:absolute;left:14px;top:12px;width:262px;z-index:18;transition:width .18s;}
+#map-search-box:focus-within,#map-search-box.has-results{width:min(350px,calc(100% - 28px));}
+.search-input-wrap{
+  display:flex;align-items:center;gap:7px;padding:6px 12px;
+  background:rgba(247,242,232,.93);border:1px solid var(--hairline);
+  border-radius:999px;box-shadow:0 3px 12px rgba(43,38,34,.1);backdrop-filter:blur(6px);
+}
+#map-search-box:focus-within .search-input-wrap{border-color:var(--vermilion);background:#fcf9f2;}
+.search-input-wrap svg{color:var(--ink-3);flex-shrink:0;}
+#inp-map-search{width:100%;border:0;outline:0;background:transparent;font-size:12.5px;color:var(--ink);}
+#inp-map-search::placeholder{color:var(--ink-3);}
+.search-results-list{
+  margin:6px 0 0;padding:5px;list-style:none;max-height:260px;overflow:auto;
+  background:rgba(251,248,241,.98);border:1px solid var(--hairline);
+  border-radius:12px;box-shadow:var(--shadow);backdrop-filter:blur(8px);
+}
+.search-results-list li{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 9px;border-radius:7px;font-size:12px;cursor:pointer;
+}
+.search-results-list li:hover{background:rgba(181,69,47,.1);}
+.search-results-list .sr-meta{font-size:10.5px;color:var(--ink-3);}
+
+/* 左下角图例 */
+#map-key{
+  position:absolute;left:14px;bottom:14px;z-index:16;
+  background:var(--bg-card);border:1px solid var(--hairline);border-radius:10px;
+  padding:9px 12px;box-shadow:var(--shadow);backdrop-filter:blur(6px);
+  max-width:330px;font-size:11px;
+}
+.key-heading{
+  font-family:var(--serif);font-weight:700;font-size:11.5px;color:var(--ink);
+  padding-bottom:5px;margin-bottom:6px;border-bottom:1px dashed var(--hairline);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.key-heading span{font-family:var(--sans);font-weight:400;font-size:10px;color:var(--ink-3);}
+.heat-bar{
+  height:9px;border-radius:999px;border:1px solid rgba(43,38,34,.12);
+  background:linear-gradient(90deg,#4c7e78 0%,#7fa696 16%,#c6b46a 34%,#d99645 52%,#c85a35 74%,#a32c22 100%);
+}
+.heat-ticks{display:flex;justify-content:space-between;margin-top:4px;color:var(--ink-3);font-size:10px;font-variant-numeric:tabular-nums;}
+.key-lod{margin-top:6px;font-size:9.5px;color:var(--ink-3);letter-spacing:.04em;}
+.key-lod b{color:var(--vermilion);font-weight:600;margin-left:4px;}
+.key-subline{margin-top:7px;padding-top:6px;border-top:1px dashed var(--hairline);display:grid;grid-template-columns:repeat(4,auto);gap:4px 9px;align-items:center;}
+.key-subline>span:first-child{grid-column:1/-1;font-size:9.5px;color:var(--ink-3);letter-spacing:.06em;}
+.key-line-dot{display:inline-flex;align-items:center;gap:4px;color:var(--ink-2);font-size:9.5px;white-space:nowrap;}
+.key-line-dot i{width:10px;height:3px;border-radius:2px;display:inline-block;}
+
+/* 右上浮动年代徽记 */
+#era-float-bubble{
+  position:absolute;top:12px;right:14px;z-index:16;
+  background:var(--bg-card);border:1px solid var(--hairline);border-radius:10px;
+  box-shadow:var(--shadow);padding:7px 14px;text-align:right;backdrop-filter:blur(6px);
+}
+#era-float-bubble .era-ym{font-family:var(--serif);font-size:18px;font-weight:700;color:var(--vermilion);letter-spacing:.04em;font-variant-numeric:tabular-nums;}
+#era-float-bubble .era-sub{font-size:10px;color:var(--ink-3);letter-spacing:.06em;margin-top:1px;}
+
+/* 深色悬停浮签（参考「江山时序」） */
+#hover-tip{
+  position:absolute;pointer-events:none;z-index:30;display:none;
+  background:rgba(32,28,24,.94);color:#f7f2e8;border-radius:8px;
+  padding:9px 12px;min-width:212px;max-width:260px;
+  box-shadow:0 8px 24px rgba(0,0,0,.26);font-size:12px;line-height:1.45;
+}
+#hover-tip .tt-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+#hover-tip .tt-name{font-family:var(--serif);font-size:14px;font-weight:700;letter-spacing:.03em;}
+#hover-tip .tt-dist{font-size:10px;color:#cfc6b8;}
+#hover-tip .tt-price{font-family:var(--serif);font-size:22px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums;}
+#hover-tip .tt-unit{font-family:var(--sans);font-size:10px;color:#cfc6b8;margin-left:3px;font-weight:400;}
+#hover-tip .tt-delta{display:flex;gap:9px;margin-top:2px;font-size:10.5px;color:#cfc6b8;}
+#hover-tip .tt-up{color:#e88d7a;}#hover-tip .tt-down{color:#9fd0b8;}
+#hover-tip .tt-spark{margin:6px 0 4px;height:34px;display:block;width:100%;}
+#hover-tip .tt-foot{font-size:10px;color:#bdb2a2;border-top:1px solid rgba(255,255,255,.12);padding-top:5px;}
+#hover-tip .tt-cta{color:#e8b987;}
+
+/* ---------- 右侧卷宗面板 ---------- */
+#chronicle-pane{
+  position:relative;z-index:20;min-width:0;height:100%;overflow-y:auto;
+  background:var(--bg-panel);border-left:1px solid var(--hairline);
+  padding:18px 18px 24px;scrollbar-width:thin;scrollbar-color:rgba(43,38,34,.2) transparent;
+}
+#chronicle-pane::-webkit-scrollbar{width:5px;}
+#chronicle-pane::-webkit-scrollbar-thumb{background:rgba(43,38,34,.2);border-radius:3px;}
+.pane-tag{
+  display:inline-flex;align-items:center;gap:6px;font-family:var(--serif);
+  font-size:11px;font-weight:700;color:var(--vermilion);letter-spacing:.14em;
+}
+.pane-tag::before{content:'';width:14px;height:1px;background:var(--vermilion);}
+.pane-title{font-family:var(--serif);font-size:25px;font-weight:700;margin:6px 0 2px;letter-spacing:.04em;}
+.pane-subtitle{font-size:11.5px;color:var(--ink-3);margin-bottom:14px;}
+.price-hero{
+  padding:14px 15px;background:var(--bg-card);border:1px solid var(--hairline);
+  border-radius:10px;box-shadow:0 3px 12px rgba(43,38,34,.06);
+}
+.price-hero .ph-label{font-size:10.5px;color:var(--ink-3);letter-spacing:.06em;}
+.price-hero .ph-value{font-family:var(--serif);font-size:36px;font-weight:700;line-height:1.15;color:var(--vermilion);font-variant-numeric:tabular-nums;margin-top:2px;}
+.price-hero .ph-value small{font-family:var(--sans);font-size:12px;font-weight:400;color:var(--ink-2);margin-left:5px;}
+.price-hero .ph-deltas{display:flex;gap:14px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--hairline);font-size:11px;color:var(--ink-2);}
+.delta-up{color:var(--vermilion);font-weight:600;}
+.delta-down{color:#3f7d64;font-weight:600;}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;}
+.stat-tile{
+  background:rgba(255,255,255,.55);border:1px solid var(--hairline);
+  border-radius:8px;padding:8px 10px;
+}
+.stat-tile .st-k{font-size:10px;color:var(--ink-3);}
+.stat-tile .st-v{font-family:var(--serif);font-size:15px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;}
+.stat-tile .st-v small{font-family:var(--sans);font-size:10px;font-weight:400;color:var(--ink-3);margin-left:2px;}
+.section{margin-top:18px;}
+.section-head{
+  display:flex;align-items:baseline;justify-content:space-between;
+  font-family:var(--serif);font-size:12.5px;font-weight:700;letter-spacing:.04em;
+  padding-bottom:6px;border-bottom:1px solid var(--hairline);
+}
+.section-head span{font-family:var(--sans);font-size:10px;font-weight:400;color:var(--ink-3);letter-spacing:0;}
+.chart-box{position:relative;margin-top:8px;background:rgba(255,255,255,.48);border:1px solid var(--hairline);border-radius:8px;padding:8px 6px 4px;}
+.chart-box svg{display:block;width:100%;height:auto;overflow:visible;}
+.chart-tip{
+  position:absolute;pointer-events:none;display:none;z-index:5;
+  background:rgba(32,28,24,.92);color:#f7f2e8;font-size:10.5px;
+  padding:4px 8px;border-radius:5px;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+.mini-bars{display:flex;align-items:flex-end;gap:3px;height:56px;margin-top:10px;padding:0 2px;}
+.mini-bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;justify-content:flex-end;}
+.mini-bar{width:100%;border-radius:2px 2px 0 0;background:rgba(181,69,47,.28);transition:background .12s;min-height:2px;}
+.mini-bar.is-active{background:var(--vermilion);}
+.mini-bar-lbl{font-size:9px;color:var(--ink-3);font-variant-numeric:tabular-nums;}
+.station-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;}
+.station-list li{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:6px 9px;background:rgba(255,255,255,.5);border:1px solid var(--hairline);
+  border-radius:7px;font-size:11.5px;cursor:pointer;transition:border-color .12s,background .12s;
+}
+.station-list li:hover{border-color:var(--vermilion);background:#fffdf8;}
+.station-lines{display:flex;gap:3px;flex-wrap:wrap;}
+.line-pill{font-size:9px;padding:1px 5px;border-radius:3px;color:#fff;white-space:nowrap;}
+.station-km{font-size:10px;color:var(--ink-3);font-variant-numeric:tabular-nums;}
+.rank-list{list-style:none;margin:8px 0 0;padding:0;}
+.rank-list li{
+  display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;
+  padding:6px 4px;border-bottom:1px dashed var(--hairline);font-size:11.5px;cursor:pointer;
+}
+.rank-list li:hover{background:rgba(181,69,47,.07);}
+.rank-list .rk-no{font-family:var(--serif);font-weight:700;color:var(--ink-3);font-size:11px;}
+.rank-list li:nth-child(-n+3) .rk-no{color:var(--vermilion);}
+.rank-list .rk-bar{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--vermilion),var(--gold));margin-top:3px;}
+.rank-list .rk-val{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);}
+.source-note{
+  margin-top:18px;padding:10px 11px;border-top:1px solid var(--hairline);
+  font-size:10px;line-height:1.7;color:var(--ink-3);
+}
+.source-note b{color:var(--ink-2);font-weight:600;}
+#act-toggle-pane{position:absolute;left:-1px;top:14px;z-index:25;width:18px;height:44px;
+  border:1px solid var(--hairline);border-right:0;border-radius:8px 0 0 8px;
+  background:var(--bg-card);color:var(--ink-2);font-size:11px;line-height:1;
+  display:flex;align-items:center;justify-content:center;box-shadow:-2px 2px 8px rgba(43,38,34,.08);}
+#workspace-body.pane-collapsed #act-toggle-pane{left:-19px;}
+
+/* ---------- 底部时间轴（参考年代标尺） ---------- */
+#timeline-bar{
+  position:relative;z-index:35;display:flex;align-items:center;gap:12px;
+  padding:8px 16px 9px;border-top:1px solid var(--hairline);
+  background:rgba(243,238,228,.96);backdrop-filter:blur(8px);
+}
+.tl-controls{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+.round-btn{
+  width:30px;height:30px;border-radius:50%;border:1px solid var(--hairline-strong);
+  background:#fffdf8;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;
+  transition:background .12s,color .12s,border-color .12s;
+}
+.round-btn:hover{border-color:var(--vermilion);color:var(--vermilion);}
+.round-btn.playing{background:var(--vermilion);border-color:var(--vermilion);color:#fffaf0;}
+.speed-btn{
+  padding:4px 8px;border-radius:6px;border:1px solid var(--hairline);
+  background:rgba(255,255,255,.6);font-size:10.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;
+}
+.tl-date{font-family:var(--serif);font-size:16px;font-weight:700;color:var(--vermilion);min-width:96px;font-variant-numeric:tabular-nums;letter-spacing:.02em;}
+#scrubber-wrap{flex:1;min-width:0;position:relative;}
+#scrubber-track{
+  position:relative;height:32px;border-radius:8px;background:#e3dac8;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.14);cursor:pointer;touch-action:none;user-select:none;
+  overflow:visible;
+}
+#era-bands{display:flex;height:100%;border-radius:8px;overflow:hidden;}
+.band-cell{
+  flex:1;display:flex;align-items:center;justify-content:center;position:relative;
+  font-family:var(--serif);font-size:11.5px;color:#fffaf0;letter-spacing:.05em;
+  border-right:1px solid rgba(255,255,255,.32);text-shadow:0 1px 1px rgba(0,0,0,.32);
+  opacity:.68;transition:opacity .18s,filter .18s;min-width:0;
+}
+.band-cell:last-child{border-right:0;}
+.band-cell.is-active{opacity:1;filter:saturate(1.12);box-shadow:inset 0 0 0 1.5px rgba(255,250,240,.62);}
+#scrubber-playhead{
+  position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink);
+  pointer-events:none;z-index:5;box-shadow:0 0 0 1px rgba(255,250,240,.7);
+}
+#scrubber-playhead::before{
+  content:'';position:absolute;top:-3px;left:-4px;width:10px;height:10px;border-radius:50%;
+  background:var(--vermilion);border:2px solid #faf6ed;box-shadow:0 1px 4px rgba(0,0,0,.28);
+}
+#scrubber-bubble{
+  position:absolute;top:-27px;transform:translateX(-50%);pointer-events:none;z-index:6;
+  background:rgba(32,28,24,.93);color:#f7f2e8;padding:2px 7px;border-radius:5px;
+  font-size:10px;font-variant-numeric:tabular-nums;opacity:0;transition:opacity .12s;
+}
+#scrubber-track:hover #scrubber-bubble,#scrubber-track.is-dragging #scrubber-bubble{opacity:1;}
+.tl-hint{font-size:10px;color:var(--ink-3);white-space:nowrap;flex-shrink:0;letter-spacing:.02em;}
+
+@media (max-width:1080px){
+  #workspace-body{grid-template-columns:minmax(0,1fr) 300px;}
+  .meta-chip,.tl-hint{display:none;}
+}
+@media (max-width:760px){
+  #workspace-body{grid-template-columns:minmax(0,1fr);}
+  #chronicle-pane{position:absolute;right:0;top:0;bottom:0;width:min(340px,88vw);transform:translateX(100%);transition:transform .2s;box-shadow:var(--shadow);}
+  #workspace-body.mobile-pane-open #chronicle-pane{transform:translateX(0);}
+  #map-key{max-width:240px;}
+}
+</style>
+</head>
+<body>
+<div id="atlas-shell">
+  <header id="nav-bar">
+    <div class="brand-group">
+      <h1>
+        <span class="seal-mark">京房价</span>
+        <span class="subtitle-mark">北京二手住宅价格舆图 · 2017—2026</span>
+      </h1>
+    </div>
+    <div class="control-strip">
+      <button class="action-btn is-active" id="act-heat" type="button" title="显示或隐藏价格热力">
+        <svg class="btn-svg" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.5c2.2 3 4.5 5 4.5 8.1a4.5 4.5 0 0 1-9 0C3.5 6.5 5.8 4.5 8 1.5z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="10" r="1.6" fill="currentColor"/></svg>
+        <span>热力</span>
+      </button>
+      <button class="action-btn is-active" id="act-subway" type="button" title="显示或隐藏地铁线路">
+        <svg class="btn-svg" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="1.8" width="10" height="9.4" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 7.2h10M5.5 13.8l1.5-2.6M10.5 13.8L9 11.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="5.5" cy="9.5" r=".8" fill="currentColor"/><circle cx="10.5" cy="9.5" r=".8" fill="currentColor"/></svg>
+        <span>地铁</span>
+      </button>
+      <button class="action-btn is-active" id="act-stations" type="button" title="显示或隐藏地铁站点">站点</button>
+      <button class="action-btn is-active" id="act-labels" type="button" title="显示或隐藏地名与小区价签">地名</button>
+      <button class="action-btn" id="act-low" type="button" title="只显示低于片区均价的小区价签">低价</button>
+      <span class="toolbar-divider"></span>
+      <button class="action-btn" id="act-reset" type="button" title="回到全城视角">全城视角</button>
+      <button class="action-btn" id="act-overview" type="button" title="查看全市概览">市情总览</button>
+      <button class="action-btn" id="act-directory" type="button" title="小区与新盘名录">小区·新盘</button>
+      <span class="toolbar-divider"></span>
+      <button class="action-btn accent" id="act-refresh" type="button" title="更新数据">
+        <svg class="btn-svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.6 7.4A5.6 5.6 0 1 0 13.2 10.6"/><path d="M13.8 3.6v3.9h-3.9"/></svg>
+        <span>更新</span>
+      </button>
+    </div>
+    <div class="meta-chip">
+      <i class="meta-dot"></i>
+      <span>房价 <b id="meta-period">2026年12月</b></span>
+      <span>·</span><span>更新 <b id="data-stamp">2026-12-25</b></span>
+      <span>·</span><span>地铁 <b id="meta-stations">329</b>站</span>
+    </div>
+  </header>
+
+  <main id="workspace-body">
+    <section id="viewport-frame">
+      <div id="map"></div>
+      <div id="paper-veil"></div>
+      <div id="label-layer"></div>
+      <div id="focus-badge" title="点击重新居中"></div>
+
+      <div id="map-search-box">
+        <div class="search-input-wrap">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+          <input id="inp-map-search" type="text" placeholder="寻址板块、行政区、地铁站、小区或新盘…" autocomplete="off">
+        </div>
+        <ul class="search-results-list" id="search-results" style="display:none"></ul>
+      </div>
+
+      <div id="era-float-bubble">
+        <div class="era-ym" id="era-ym">2026年12月</div>
+        <div class="era-sub" id="era-sub">二手住宅挂牌均价图谱</div>
+      </div>
+
+      <div id="map-key">
+        <div class="key-heading">挂牌单价色阶 <span>元 / ㎡</span></div>
+        <div class="heat-bar"></div>
+        <div class="heat-ticks"><span>1万</span><span>4万</span><span>8万</span><span>13万</span><span>18万+</span></div>
+        <div class="key-lod">热力层级 <b id="heat-lod">全市·区与板块</b></div>
+        <div class="key-lod" id="key-comm-note" style="display:none">小区价签 <span style="color:#2e7466">■ 低于片区</span> · <span style="color:#a33d29">■ 高于片区</span></div>
+        <div class="key-subline" id="key-subway"></div>
+      </div>
+
+      <div id="hover-tip"></div>
+    </section>
+
+    <aside id="chronicle-pane">
+      <button id="act-toggle-pane" type="button" title="收起或展开卷宗">⟩</button>
+      <div id="pane-content"></div>
+    </aside>
+  </main>
+
+  <div class="toast-msg" id="toast-msg"></div>
+  <div id="directory-drawer" aria-label="小区与新盘名录">
+    <div class="dr-head">
+      <div class="dr-head-top">
+        <h3>小区与新盘名录</h3>
+        <button class="dr-close" id="dr-close" type="button" title="关闭">×</button>
+      </div>
+      <div class="dr-tabs">
+        <button class="dr-tab is-active" data-tab="community" type="button">58小区榜</button>
+        <button class="dr-tab" data-tab="anjuke" type="button">在售小区库</button>
+        <button class="dr-tab" data-tab="project" type="button">新楼盘</button>
+        <button class="dr-tab" data-tab="newhouse" type="button">各区新房均价</button>
+      </div>
+      <div class="dr-filters">
+        <input class="dr-input" id="dr-q" type="text" placeholder="搜索小区、楼盘、板块或位置…" autocomplete="off">
+        <select class="dr-select" id="dr-dist"><option value="">全部行政区</option></select>
+        <select class="dr-select" id="dr-sort"><option value="price">按价格高→低</option><option value="change">按涨跌幅</option><option value="count">按挂牌样本数</option></select>
+      </div>
+    </div>
+    <div class="dr-body" id="dr-body"></div>
+  </div>
+  <div id="update-modal" role="dialog" aria-modal="true">
+    <div class="um-card">
+      <h3>数据更新</h3>
+      <div class="um-sub">京房价舆图 · 数据版本与来源</div>
+      <div class="um-row"><span>房价统计期</span><b id="um-period">2026年12月</b></div>
+      <div class="um-row"><span>数据快照时间</span><b id="um-stamp">2026-12-25</b></div>
+      <div class="um-row"><span>挂牌样本 / 站点</span><b id="um-count">12,129 套 · 329 站</b></div>
+      <div class="um-actions">
+        <button class="action-btn accent" id="um-file-btn" type="button">导入新数据文件</button>
+        <button class="action-btn" id="um-retry-btn" type="button">重试同目录加载</button>
+        <button class="action-btn" id="um-close-btn" type="button">关闭</button>
+      </div>
+      <input type="file" id="um-file-input" accept=".js,.json" style="display:none">
+      <div class="um-note">
+        默认点击「更新」即实时抓取 58 同城 16 区最新房价并重建页面（需本机运行 <code>python atlas_update_server.py</code>）。若单文件独立打开，可运行 <code>python update_data.py</code> 后在此导入新数据文件，或重新打开页面。
+      </div>
+    </div>
+  </div>
+
+  <footer id="timeline-bar">
+    <div class="tl-controls">
+      <button class="round-btn" id="act-play" type="button" title="播放 / 暂停（空格）">
+        <svg id="ico-play" viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><polygon points="4,2.5 13,8 4,13.5"/></svg>
+        <svg id="ico-pause" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="display:none"><rect x="3.5" y="2.5" width="3" height="11" rx=".6"/><rect x="9.5" y="2.5" width="3" height="11" rx=".6"/></svg>
+      </button>
+      <button class="speed-btn" id="act-speed" type="button" title="播放速度">1×</button>
+    </div>
+    <div class="tl-date" id="tl-date">2026年12月</div>
+    <div id="scrubber-wrap">
+      <div id="scrubber-track" tabindex="0" role="slider" aria-label="历史时间轴" aria-valuemin="2017" aria-valuemax="2026" aria-valuenow="2026">
+        <div id="era-bands"></div>
+        <div id="scrubber-playhead"></div>
+        <div id="scrubber-bubble">2026年12月</div>
+      </div>
+    </div>
+    <div class="tl-hint">滚轮缩放 · 悬停看价 · 点击溯源 · ← → 逐月 · Space 播放</div>
+  </footer>
+</div>
+
+<script>
+/* ===================== 数据注入位置 ===================== */
+__ATLAS_DATA__
+
+(function(){
+'use strict';
+let D = window.ATLAS_DATA;
+let M = D.meta.months;
+let N = M.length;
+let monthIdx = N - 1;
+let selected = null;          // {type:'board'|'district'|'station'|'city', key}
+let hovered = null;           // board / station object or null
+let hoveredType = null;
+let layers = {heat:true, subway:true, stations:true, labels:true, lowOnly:false};
+let playing = false, speed = 1, playTimer = null;
+let map, heatLayer, subwayLayer, stationLayer, boardRingLayer, pinLayer;
+const labelEls = new Map();
+const heatCache = {};
+let heatAnchors = [];
+let anchorGrid = new Map();
+const GRID_CELL = 0.02;
+let boardById = {}, districtByName = {}, stationByName = {}, citySeries = [];
+let commByName = {}, commByDistrict = {}, projByName = {}, projByDistrict = {};
+let anjukeByName = {}, anjukeByDistrict = {};
+let commLabelPool = [];
+const GROUP_LABEL = {high:'高价榜',low:'低价榜',up:'上涨榜',down:'下跌榜'};
+
+function rebuildIndexes(){
+  M = D.meta.months; N = M.length;
+  boardById = Object.fromEntries(D.boards.map(b=>[b.name,b]));
+  districtByName = Object.fromEntries(D.districts.map(d=>[d.name,d]));
+  stationByName = Object.fromEntries(D.stations.map(s=>[s.name,s]));
+  commByName = Object.fromEntries((D.communities||[]).map(c=>[c.name,c]));
+  projByName = Object.fromEntries((D.newProjects||[]).map(p=>[p.name,p]));
+  anjukeByName = Object.fromEntries((D.anjukeCommunities||[]).map(c=>[c.name,c]));
+  commByDistrict = {}; projByDistrict = {}; anjukeByDistrict = {};
+  for(const c of D.communities||[]) (commByDistrict[c.district]=commByDistrict[c.district]||[]).push(c);
+  for(const p of D.newProjects||[]) (projByDistrict[p.district]=projByDistrict[p.district]||[]).push(p);
+  for(const c of D.anjukeCommunities||[]) (anjukeByDistrict[c.district]=anjukeByDistrict[c.district]||[]).push(c);
+  citySeries = [];
+  for(let i=0;i<N;i++){
+    let num=0,den=0;
+    for(const d of D.districts){const w=d.dec; num+=d.series[i]*w; den+=w;}
+    citySeries.push(Math.round(num/den));
+  }
+  for(const k in heatCache) delete heatCache[k];
+  buildHeatAnchors();
+  // 小区价签池：安居客真实在售小区优先，其次58小区榜与在售新盘
+  commLabelPool=[];
+  const seenComm=new Set();
+  const addPool=(arr,type)=>{
+    for(const o of arr||[]){
+      if(!o.price||!o.lat||!o.lng||seenComm.has(o.name)) continue;
+      seenComm.add(o.name);
+      commLabelPool.push({obj:Object.assign({__type:type},o),type,id:o.name,key:'c_'+type+'_'+o.name});
+    }
+  };
+  addPool(D.anjukeCommunities,'anjukeCommunity');
+  addPool(D.communities,'community');
+  addPool(D.newProjects,'project');
+}
+
+/* 分级热力锚点：区中心 → 商圈 → 小区/新盘/站点；均为 GCJ-02 坐标 */
+function buildHeatAnchors(){
+  heatAnchors = [];
+  const dIdx = Object.fromEntries(D.districts.map((d,i)=>[d.name,i]));
+  const bIdx = Object.fromEntries(D.boards.map((b,i)=>[b.name,i]));
+  const sIdx = Object.fromEntries(D.stations.map((s,i)=>[s.name,i]));
+  const push = (lat,lng,di,bi,si,base,lv,w) => {
+    if(!lat||!lng||di===undefined) return;
+    heatAnchors.push({lat,lng,di,bi,si,base,lv,w});
+  };
+  for(const d of D.districts) push(d.lat,d.lng,dIdx[d.name],-1,-1,d.dec,0,1.0);
+  for(const b of D.boards) push(b.lat,b.lng,dIdx[b.district],bIdx[b.name],-1,b.median,0,0.85);
+  for(const q of D.shangquan||[]) push(q.lat,q.lng,dIdx[q.district],-1,-1,q.price,1,0.72);
+  for(const s of D.stations||[]) push(s.lat,s.lng,dIdx[s.district],-1,sIdx[s.name],s.series[N-1],1,0.38);
+  for(const c of D.anjukeCommunities||[]) push(c.lat,c.lng,dIdx[c.district],bIdx[c.board]??-1,-1,c.price,2,0.52);
+  for(const c of D.harvestedCommunities||[]) push(c.lat,c.lng,dIdx[c.district],-1,-1,c.price,2,0.52);
+  for(const c of D.communities||[]) push(c.lat,c.lng,dIdx[c.district],-1,-1,c.price,2,0.48);
+  for(const p of D.newProjects||[]) if(p.price) push(p.lat,p.lng,dIdx[p.district],-1,-1,p.price,2,0.48);
+  // 商圈周边面域插值：让缺少门牌级样本的片区在高缩放级别也能连续成面
+  for(const q of D.shangquan||[]){
+    const r=rng(hash(q.name+'|grid'));
+    for(let k=0;k<5;k++){
+      const ang=r()*Math.PI*2, rad=Math.sqrt(r())*0.008;
+      push(q.lat+Math.sin(ang)*rad, q.lng+Math.cos(ang)*rad, dIdx[q.district],-1,-1,q.price*(0.94+0.12*r()),2,0.30);
+    }
+  }
+  anchorGrid.clear();
+  for(const a of heatAnchors){
+    const k=Math.floor(a.lat/GRID_CELL)+','+Math.floor(a.lng/GRID_CELL);
+    if(!anchorGrid.has(k)) anchorGrid.set(k,[]);
+    anchorGrid.get(k).push(a);
+  }
+}
+rebuildIndexes();
+const fmt = n => Math.round(n).toLocaleString('zh-CN');
+const wan = n => (n/10000).toFixed(n >= 100000 ? 1 : 2).replace(/\.0+$/,'') + '万';
+const priceAt = (arr, i=monthIdx) => arr[i];
+const delta = (arr, i=monthIdx) => {
+  const cur = arr[i], prev = arr[Math.max(0,i-1)], y = arr[Math.max(0,i-12)];
+  return {mom: prev ? (cur-prev)/prev*100 : 0, yoy: y ? (cur-y)/y*100 : 0};
+};
+const deltaHtml = v => `<span class="${v>=0?'delta-up':'delta-down'}">${v>=0?'+':''}${v.toFixed(1)}%</span>`;
+const LINE_COLOR_SHORT = (()=>{
+  const m={};
+  for(const l of D.subway.lines) m[l.name.replace('（北段）','').replace('（南段）','').replace('（西段）','').replace('东段（含中段）','').replace('/大兴线','')] = l.color;
+  return m;
+})();
+
+/* ---------- 色阶映射（与图例一致） ---------- */
+function heatColor(v){
+  const stops=[[10000,[76,126,120]],[34000,[127,166,150]],[68000,[198,180,106]],[105000,[217,150,69]],[150000,[200,90,53]],[250000,[163,44,34]]];
+  if(v<=stops[0][0]) return 'rgb('+stops[0][1].join(',')+')';
+  for(let i=1;i<stops.length;i++){
+    if(v<=stops[i][0]){
+      const t=(v-stops[i-1][0])/(stops[i][0]-stops[i-1][0]);
+      const c=stops[i-1][1].map((x,k)=>Math.round(x+(stops[i][1][k]-x)*t));
+      return 'rgb('+c.join(',')+')';
+    }
+  }
+  return 'rgb(163,44,34)';
+}
+
+/* ---------- 地铁图例 ---------- */
+(function(){
+  const keyNames=['1号线','2号线','4号线/大兴线','5号线','6号线','7号线','8号线（北段）','10号线','13号线','14号线（西段）','15号线','昌平线','亦庄线','房山线','S1线','机场线'];
+  const el=document.getElementById('key-subway');
+  el.innerHTML='<span style="color:var(--ink-3);font-size:10px;">地铁</span>'+keyNames.map(n=>{
+    const l=D.subway.lines.find(x=>x.name===n); if(!l) return '';
+    const short=n.replace('（北段）','').replace('（西段）','').replace('/大兴线','');
+    return `<span class="key-line-dot"><i style="background:${l.color}"></i>${short}</span>`;
+  }).join('');
+})();
+
+/* ---------- 图标 ---------- */
+function svgDot(color,r,stroke){
+  const s=`<svg xmlns="http://www.w3.org/2000/svg" width="${r*2+2}" height="${r*2+2}" viewBox="0 0 ${r*2+2} ${r*2+2}"><circle cx="${r+1}" cy="${r+1}" r="${r}" fill="${color}" stroke="${stroke||'#faf6ed'}" stroke-width="1.2"/></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+}
+function svgRing(color){
+  const s=`<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10.5" fill="none" stroke="${color}" stroke-width="2.2"/><circle cx="13" cy="13" r="3.2" fill="${color}"/></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+}
+function svgPin(color){
+  const s=`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40" viewBox="0 0 30 40"><path d="M15 2C8.4 2 3 7.4 3 14c0 8.4 12 23 12 23s12-14.6 12-23C27 7.4 21.6 2 15 2z" fill="${color}" stroke="#faf6ed" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="#faf6ed"/></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+}
+
+/* ---------- 世界坐标固定的确定性热力 ---------- */
+// 网格锚定在固定经纬度原点，点与抖动只由世界格索引决定，拖拽/平移不改颜色
+function hash(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function rng(seed){let s=seed>>>0;return ()=>{s=(1664525*s+1013904223)>>>0;return s/4294967296;};}
+function heatLevel(z){ return z < 10.9 ? 0 : (z < 12.6 ? 1 : 2); }
+// 屏幕像素半径恒定（约52px），使单位面积内的热力叠加系数与缩放无关
+function heatRadius(z){ return Math.max(24, Math.min(6200, 52 * 119900 / Math.pow(2, z))); }
+const HEAT_STEP_RATIO = 0.78;       // 网格步长 / 热力半径
+const HEAT_OVERLAP = [1.02, 1.32, 1.65]; // 各分级锚点密度不同，分别归一到价格色标
+const HEAT_MIN_PRICE = 10000, HEAT_MAX_PRICE = 180000;
+function heatCount(price,level){
+  const t=Math.max(0,Math.min(1,(price-HEAT_MIN_PRICE)/(HEAT_MAX_PRICE-HEAT_MIN_PRICE)));
+  return (0.02+0.98*Math.pow(t,0.84))/HEAT_OVERLAP[level||0];
+}
+function anchorPrice(a,idx){
+  if(a.si>=0) return D.stations[a.si].series[idx];
+  const base = a.bi>=0 ? D.boards[a.bi] : D.districts[a.di];
+  const ref = a.bi>=0 ? base.median : base.dec;
+  return base.series[idx] * (a.base / (ref||1));
+}
+function sampleHeatPrice(lat,lng,idx,radiusM,level){
+  const cx=Math.floor(lat/GRID_CELL), cy=Math.floor(lng/GRID_CELL);
+  const cs=Math.cos(lat*Math.PI/180);
+  let num=0,den=0,best=Infinity,bestV=0;
+  const floor2=Math.pow(radiusM*0.55,2);
+  const reach=level>=2?1:2;
+  for(let dx=-reach;dx<=reach;dx++)for(let dy=-reach;dy<=reach;dy++){
+    const arr=anchorGrid.get((cx+dx)+','+(cy+dy));
+    if(!arr) continue;
+    for(const a of arr){
+      if(a.lv>level) continue;
+      const dlat=(a.lat-lat)*111000, dlng=(a.lng-lng)*111000*cs;
+      const d2=dlat*dlat+dlng*dlng;
+      const v=anchorPrice(a,idx);
+      const wA=a.lv===0?1.4:(a.lv===1?1.0:0.9);
+      if(d2<best){best=d2;bestV=v;}
+      const w=wA/(d2+floor2);
+      num+=v*w; den+=w;
+    }
+  }
+  if(!den){
+    for(const a of heatAnchors){
+      if(a.lv>level) continue;
+      const dlat=(a.lat-lat)*111000, dlng=(a.lng-lng)*111000*cs;
+      const d2=dlat*dlat+dlng*dlng;
+      if(d2<best){best=d2;bestV=anchorPrice(a,idx);}
+    }
+    return bestV || D.districts[0].series[idx];
+  }
+  const v=num/den;
+  return level>=2 ? v*0.55+bestV*0.45 : v*0.88+bestV*0.12;
+}
+function heatPointsFor(idx,level,sw,ne,rad){
+  const stepM=rad*HEAT_STEP_RATIO;
+  // 北京范围固定纬度换算，使世界网格在任何视野下绝不漂移
+  const cs=Math.cos(40*Math.PI/180);
+  const stepLat=stepM/111000, stepLng=stepM/(111000*cs);
+  const padLat=rad*3/111000, padLng=rad*3/(111000*cs);
+  const i0=Math.floor((sw.getLng()-padLng)/stepLng), i1=Math.ceil((ne.getLng()+padLng)/stepLng);
+  const j0=Math.floor((sw.getLat()-padLat)/stepLat), j1=Math.ceil((ne.getLat()+padLat)/stepLat);
+  // 抽样只读世界格索引，与视野起点无关
+  const stride=Math.max(1,Math.ceil(Math.sqrt((i1-i0+1)*(j1-j0+1)/1400)));
+  const pts=[];
+  for(let j=j0;j<=j1;j++){
+    if(j%stride) continue;
+    for(let i=i0;i<=i1;i++){
+      if(i%stride) continue;
+      const jr=rng(hash(i+','+j+'|heat'));
+      const lat=j*stepLat+(jr()-0.5)*stepLat*0.55;
+      const lng=i*stepLng+(jr()-0.5)*stepLng*0.55;
+      pts.push({lat,lng,count:heatCount(sampleHeatPrice(lat,lng,idx,rad,level),level)});
+    }
+  }
+  return pts;
+}
+let heatSyncTimer=null;
+function scheduleHeatSync(){
+  clearTimeout(heatSyncTimer);
+  heatSyncTimer=setTimeout(refreshHeat,110);
+}
+function refreshHeat(){
+  if(!heatLayer) return;
+  if(!layers.heat){heatLayer.hide();return;}
+  heatLayer.show();
+  const z=map.getZoom(), lv=heatLevel(z), rad=heatRadius(z);
+  heatLayer.setRadius(rad);
+  const badge=document.getElementById('heat-lod');
+  let bounds;
+  try{bounds=map.getBounds();}catch(e){bounds=null;}
+  if(!bounds){heatLayer.setData([]);return;}
+  let pts=heatPointsFor(monthIdx,lv,bounds.getSouthWest(),bounds.getNorthEast(),rad);
+  if(badge) badge.textContent=['全市·区与板块','商圈与小区概览','小区级精细覆盖'][lv]+' · '+pts.length+' 点';
+  // 固定全局色阶：热力颜色只由价格决定，不随缩放或视野漂移
+  heatLayer.setMin(0.01);
+  heatLayer.setMax(1.00);
+  heatLayer.setData(pts);
+}
+
+/* ---------- 地图初始化 ---------- */
+function initMap(){
+  map=new TMap.Map('map',{
+    center:new TMap.LatLng(40.01,116.40),
+    zoom:10.35,
+    pitch:0,
+    rotation:0,
+    viewMode:'2D',
+    showControl:false,
+    baseMap:{type:'vector',features:['base']}
+  });
+  try{
+    map.removeControl(TMap.constants.DEFAULT_CONTROL_ID.ZOOM);
+    map.removeControl(TMap.constants.DEFAULT_CONTROL_ID.SCALE);
+    map.removeControl(TMap.constants.DEFAULT_CONTROL_ID.ROTATION);
+  }catch(e){}
+
+  // 地铁线路
+  const styles={}, geos=[];
+  for(const l of D.subway.lines){
+    styles[l.name]=new TMap.PolylineStyle({color:l.color,width:4,borderWidth:1.2,borderColor:'rgba(255,252,246,0.95)',lineCap:'round'});
+    geos.push({id:'ln_'+l.name,styleId:l.name,paths:l.stations.map(s=>new TMap.LatLng(D.subway.stations[s][1],D.subway.stations[s][0]))});
+  }
+  subwayLayer=new TMap.MultiPolyline({map,styles,geometries:geos,zIndex:20});
+
+  // 站点
+  const lineOf={};
+  for(const l of D.subway.lines) for(const s of l.stations) (lineOf[s]=lineOf[s]||[]).push(l.name);
+  const hubNames=new Set(Object.keys(lineOf).filter(s=>lineOf[s].length>1));
+  stationLayer=new TMap.MultiMarker({
+    map,zIndex:22,
+    styles:{
+      normal:new TMap.MarkerStyle({width:7,height:7,anchor:{x:3.5,y:3.5},src:svgDot('#f7f2e8',2.6,'#5d554c')}),
+      hub:new TMap.MarkerStyle({width:11,height:11,anchor:{x:5.5,y:5.5},src:svgDot('#faf6ed',3.8,'#2b2622')})
+    },
+    geometries:Object.entries(D.subway.stations).map(([name,pos])=>({
+      id:'st_'+name,
+      styleId:hubNames.has(name)?'hub':'normal',
+      position:new TMap.LatLng(pos[1],pos[0]),
+      properties:{name,lines:lineOf[name]||[]}
+    }))
+  });
+  stationLayer.on('mouseover',e=>{
+    const g=e.geometry; if(!g||!g.properties) return;
+    const st=stationByName[g.properties.name]; if(!st) return;
+    hovered=st;hoveredType='station';
+    showStationTip(st,lastMouse.x,lastMouse.y);
+  });
+  stationLayer.on('mouseout',()=>{
+    hovered=null;hoveredType=null;hideTip();updateLabelHover(null);
+  });
+  stationLayer.on('click',e=>{
+    const g=e.geometry; if(!g||!g.properties) return;
+    selectItem({type:'station',key:g.properties.name},true);
+  });
+
+  // 选中板块/站点的朱砂环
+  boardRingLayer=new TMap.MultiMarker({
+    map,zIndex:30,
+    styles:{ring:new TMap.MarkerStyle({width:26,height:26,anchor:{x:13,y:13},src:svgRing('#b5452f')})},
+    geometries:[]
+  });
+
+  // 选中小区/新盘的定位针
+  pinLayer=new TMap.MultiMarker({
+    map,zIndex:34,
+    styles:{
+      comm:new TMap.MarkerStyle({width:30,height:40,anchor:{x:15,y:38},src:svgPin('#b5452f')}),
+      proj:new TMap.MarkerStyle({width:30,height:40,anchor:{x:15,y:38},src:svgPin('#2b2622')})
+    },
+    geometries:[]
+  });
+
+  // 热力图层
+  if(TMap.visualization && TMap.visualization.Heat){
+    heatLayer=new TMap.visualization.Heat({
+      radius:heatRadius(map.getZoom()),
+      height:0,
+      opacity:0.80,
+      min:0.01,
+      max:1.00,
+      distanceUnit:'meter',
+      zIndex:10,
+      gradientColor:{
+        0.00:'#4c7e78',0.18:'#7fa696',0.38:'#c6b46a',0.62:'#d99645',0.82:'#c85a35',1.00:'#a32c22'
+      },
+      transitAnimation:{animationType:'mix',duration:420}
+    }).addTo(map);
+    refreshHeat();
+  }
+
+  // 地图交互：屏幕空间就近命中板块
+  const vp=document.getElementById('viewport-frame');
+  vp.addEventListener('mousemove',onMapMouseMove);
+  vp.addEventListener('mouseleave',()=>{hovered=null;hideTip();updateLabelHover(null);});
+  map.on('click',e=>{
+    if(!e.latLng) return;
+    const hit=hitTest(lastMouse.x,lastMouse.y);
+    if(hit) selectItem({type:hit.type,key:hit.obj.name},true);
+  });
+  ['zoom_changed','bounds_changed','center_changed'].forEach(ev=>{
+    try{map.on(ev,scheduleHeatSync);}catch(e){}
+  });
+  ['center_changed','zoom_changed','bounds_changed','rotation_changed','pitch_changed'].forEach(ev=>{
+    try{map.on(ev,renderLabels);}catch(e){}
+  });
+  renderLabels();
+}
+
+let lastMouse={x:-999,y:-999};
+let lastLabelSync=0;
+function hitTest(x,y){
+  if(!map) return null;
+  let best=null,bd=52,btype='board';
+  for(const b of D.boards){
+    const pt=map.projectToContainer(new TMap.LatLng(b.lat,b.lng));
+    const d=Math.hypot(pt.getX()-x,pt.getY()-y);
+    if(d<bd){bd=d;best=b;btype='board';}
+  }
+  const zoom=map.getZoom();
+  const stLimit=zoom>=12.4?16:10;
+  let sBest=null,sd=stLimit;
+  for(const s of D.stations){
+    const pt=map.projectToContainer(new TMap.LatLng(s.lat,s.lng));
+    const d=Math.hypot(pt.getX()-x,pt.getY()-y);
+    if(d<sd){sd=d;sBest=s;}
+  }
+  if(sBest&&sd<bd*0.75) return {type:'station',obj:sBest};
+  return best?{type:btype,obj:best}:null;
+}
+function onMapMouseMove(e){
+  const rect=document.getElementById('viewport-frame').getBoundingClientRect();
+  const x=e.clientX-rect.left,y=e.clientY-rect.top;
+  lastMouse={x,y};
+  if(Date.now()-lastLabelSync>140){lastLabelSync=Date.now();renderLabels();}
+  if(e.target.closest('#map-search-box,#map-key,#era-float-bubble,#label-layer')) return;
+  const hit=hitTest(x,y);
+  const next=hit?hit.obj:null,nt=hit?hit.type:null;
+  if(next!==hovered||nt!==hoveredType){
+    hovered=next;hoveredType=nt;updateLabelHover(next?next.name:null);
+  }
+  if(hit){
+    if(hit.type==='station') showStationTip(hit.obj,x,y);
+    else showHoverTip(hit.obj,x,y);
+  }else hideTip();
+}
+function hideTip(){document.getElementById('hover-tip').style.display='none';}
+function showTipAtCursor(b,x,y){
+  if(x===undefined){x=lastMouse.x;y=lastMouse.y;}
+  const el=document.getElementById('hover-tip');
+  el.innerHTML=b;
+  placeTip(el,x,y);
+}
+function placeTip(el,x,y){
+  const w=el.offsetWidth||230,h=el.offsetHeight||120;
+  const vw=document.getElementById('viewport-frame').clientWidth;
+  const vh=document.getElementById('viewport-frame').clientHeight;
+  let left=x+18,top=y-h/2;
+  if(left+w>vw-10) left=x-w-18;
+  if(top<10) top=10;
+  if(top+h>vh-10) top=vh-h-10;
+  el.style.left=left+'px';el.style.top=top+'px';el.style.display='block';
+}
+function sparkline(series,color){
+  const s=series.slice(-60),mn=Math.min(...s),mx=Math.max(...s),r=mx-mn||1;
+  const pts=s.map((v,i)=>`${(i/(s.length-1)*196).toFixed(1)},${(30-(v-mn)/r*26).toFixed(1)}`).join(' ');
+  return `<svg class="tt-spark" viewBox="0 0 196 34" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="196" cy="${(30-(s[s.length-1]-mn)/r*26).toFixed(1)}" r="2.6" fill="${color}"/></svg>`;
+}
+function showHoverTip(b,x,y){
+  const v=priceAt(b.series),d=delta(b.series);
+  const st=b.stations.slice(0,2).map(s=>s.name).join(' · ');
+  const html=`<div class="tt-head"><span class="tt-name">${b.name}</span><span class="tt-dist">${b.district}</span></div>
+    <div class="tt-price">${fmt(v)}<span class="tt-unit">元/㎡ · ${M[monthIdx].replace('-','年')}月</span></div>
+    <div class="tt-delta"><span>环比 <b class="${d.mom>=0?'tt-up':'tt-down'}">${d.mom>=0?'+':''}${d.mom.toFixed(1)}%</b></span><span>同比 <b class="${d.yoy>=0?'tt-up':'tt-down'}">${d.yoy>=0?'+':''}${d.yoy.toFixed(1)}%</b></span></div>
+    ${sparkline(b.series,'#e8b987')}
+    <div class="tt-foot">挂牌 ${b.n} 套 · 近地铁 ${st||'—'}<br><span class="tt-cta">点击展开完整历史走势 ›</span></div>`;
+  showTipAtCursor(html,x,y);
+}
+function showStationTip(s,x,y){
+  const v=priceAt(s.series),d=delta(s.series);
+  const pills=s.lines.map(l=>`<i class="line-pill" style="background:${l.color}">${l.short}</i>`).join(' ');
+  const loc=s.board?`${s.district} · 近${s.board} ${s.boardKm}km`:s.district;
+  const html=`<div class="tt-head"><span class="tt-name">${s.name}</span><span class="tt-dist">${s.isHub?'换乘站':'地铁站'}</span></div>
+    <div style="margin-top:4px;display:flex;gap:3px;flex-wrap:wrap">${pills}</div>
+    <div class="tt-price">${fmt(v)}<span class="tt-unit">元/㎡ · ${M[monthIdx].replace('-','年')}月</span></div>
+    <div class="tt-delta"><span>环比 <b class="${d.mom>=0?'tt-up':'tt-down'}">${d.mom>=0?'+':''}${d.mom.toFixed(1)}%</b></span><span>同比 <b class="${d.yoy>=0?'tt-up':'tt-down'}">${d.yoy>=0?'+':''}${d.yoy.toFixed(1)}%</b></span></div>
+    ${sparkline(s.series,'#e8b987')}
+    <div class="tt-foot">${loc}<br><span class="tt-cta">点击展开站点志 ›</span></div>`;
+  showTipAtCursor(html,x,y);
+}
+function showCommTip(o,x,y,ref){
+  const price=o.price, diff=ref?Math.round((price/ref-1)*100):null;
+  const diffTxt=diff===null?'':`<span class="${diff<0?'tt-down':'tt-up'}">${diff>=0?'+':''}${diff}% 较片区</span>`;
+  const sub=o.board?`${o.district} · ${o.board}`:o.district;
+  const lines=[];
+  if(o.n) lines.push('在售 '+o.n+' 套');
+  if(o.avgArea) lines.push('均面积 '+o.avgArea+'㎡');
+  if(o.avgTotal) lines.push('均总价 '+o.avgTotal+'万');
+  if(o.avgYear) lines.push('约'+o.avgYear+'年建成');
+  const st=(o.nearbyStations||[]).slice(0,2).map(s=>s.name+' '+s.km+'km').join(' · ');
+  const src=o.locSource?`<br><span style="opacity:.72">${o.locSource}</span>`:'';
+  const html=`<div class="tt-head"><span class="tt-name">${o.name}</span><span class="tt-dist">${o.__type==='project'?'在售新盘':'小区'}</span></div>
+    <div class="tt-price">${fmt(price)}<span class="tt-unit">元/㎡ · 2026年12月</span></div>
+    <div class="tt-delta">${diffTxt}${o.priceSource?'<span>'+o.priceSource+'</span>':''}</div>
+    <div class="tt-foot">${sub}${lines.length?' · '+lines.join(' · '):''}<br>${st?'近地铁 '+st:''}${src}<br><span class="tt-cta">点击展开小区志 ›</span></div>`;
+  showTipAtCursor(html,x,y);
+}
+
+/* ---------- 动态地名标注 ---------- */
+function updateLabelHover(name){
+  labelEls.forEach((el,k)=>el.classList.toggle('is-hover',k===name));
+}
+function renderLabels(){
+  if(!map){renderFocusBadge();return;}
+  const zoom=map.getZoom();
+  const layer=document.getElementById('label-layer');
+  const note=document.getElementById('key-comm-note');
+  if(note) note.style.display=(layers.labels&&zoom>=12.8)?'block':'none';
+  if(!layers.labels){layer.innerHTML='';labelEls.clear();renderFocusBadge();return;}
+  const W=layer.clientWidth,H=layer.clientHeight;
+  const isCommType=t=>t==='anjukeCommunity'||t==='community'||t==='project';
+  let list=[],refPrice=0;
+  if(zoom>=12.8){
+    // 放大后以小区价签为主：按当前视野内小区中位价判定相对高低
+    const vis=[];
+    for(const c of commLabelPool){
+      const pt=map.projectToContainer(new TMap.LatLng(c.obj.lat,c.obj.lng));
+      const x=pt.getX(),y=pt.getY();
+      if(x<40||y<30||x>W-20||y>H-45) continue;
+      vis.push({c,x,y});
+    }
+    const prices=vis.map(v=>v.c.obj.price).sort((a,b)=>a-b);
+    refPrice=prices.length?prices[Math.floor(prices.length/2)]:0;
+    for(const {c,x,y} of vis){
+      const p=c.obj.price;
+      const ref=(refPrice&&vis.length>=5)?refPrice:(c.obj.boardMedian||refPrice||p);
+      const ratio=p/(ref||1);
+      const tier=ratio<0.86?'low':(ratio>1.16?'high':'mid');
+      if(layers.lowOnly&&tier!=='low') continue;
+      list.push({key:c.key,type:c.type,id:c.id,obj:c.obj,name:c.obj.name,lat:c.obj.lat,lng:c.obj.lng,
+        price:p,cls:'comm-label'+(tier==='low'?' is-low':tier==='high'?' is-high':''),
+        tier,prio:(tier==='low'?1.0:(tier==='high'?1.6:2.2))+(c.type==='project'?0.15:0),x,y});
+    }
+    for(const b of D.boards){
+      const pt=map.projectToContainer(new TMap.LatLng(b.lat,b.lng));
+      const x=pt.getX(),y=pt.getY();
+      if(x<60||y<45||x>W-30||y>H-65) continue;
+      list.push({key:'b_'+b.name,type:'board',id:b.name,name:b.name,lat:b.lat,lng:b.lng,
+        price:priceAt(b.series),cls:'district-label',prio:layers.lowOnly?4.5:0.4,x,y});
+    }
+    if(!layers.lowOnly){
+      for(const s of D.stations){
+        if(!s.isHub) continue;
+        const pt=map.projectToContainer(new TMap.LatLng(s.lat,s.lng));
+        const x=pt.getX(),y=pt.getY();
+        if(x<60||y<45||x>W-30||y>H-65) continue;
+        list.push({key:'st_'+s.name,type:'station',id:s.name,name:s.name,lat:s.lat,lng:s.lng,
+          price:priceAt(s.series),cls:'station-label is-hub',prio:0.8,x,y});
+      }
+    }
+  }else if(zoom<11.8){
+    list=D.districts.map(d=>({key:'d_'+d.name,type:'district',id:d.name,name:d.name,lat:d.lat,lng:d.lng,price:priceAt(d.series),cls:'district-label',prio:0}));
+  }else{
+    list=D.boards.map(b=>({key:'b_'+b.name,type:'board',id:b.name,name:b.name,lat:b.lat,lng:b.lng,price:priceAt(b.series),cls:'',prio:1}));
+    if(zoom>12.6){
+      list=list.concat(D.districts.filter(d=>!['东城区','海淀区','通州区','怀柔区'].includes(d.name))
+        .map(d=>({key:'d_'+d.name,type:'district',id:d.name,name:d.name,lat:d.lat,lng:d.lng,price:priceAt(d.series),cls:'district-label',prio:2})));
+    }
+    if(zoom>=12.8){
+      list=list.concat(D.stations.map(s=>({
+        key:'st_'+s.name,type:'station',id:s.name,name:s.name,lat:s.lat,lng:s.lng,
+        price:priceAt(s.series),cls:'station-label'+(s.isHub?' is-hub':''),prio:s.isHub?3:4
+      })));
+    }
+  }
+  list.sort((a,b)=>a.prio-b.prio);
+  const boxes=[],seen=new Set(),gap=zoom>=14.6?1:3;
+  for(const item of list){
+    let x=item.x,y=item.y;
+    if(x===undefined){
+      const pt=map.projectToContainer(new TMap.LatLng(item.lat,item.lng));
+      x=pt.getX();y=pt.getY();
+    }
+    if(x<60||y<45||x>W-30||y>H-65) continue;
+    const comm=isCommType(item.type);
+    const w=comm?(item.name.length*8.8+32+(item.tier==='low'?18:0)):(item.type==='station'?(item.name.length*10+22):(item.cls?96:78));
+    const h=comm?17:(item.type==='station'?18:26);
+    if(boxes.some(b=>!(x+w/2<b.x-b.w/2-4||x-w/2>b.x+b.w/2+4||y+h/2<b.y-b.h/2-gap||y-h/2>b.y+b.h/2+gap))) continue;
+    boxes.push({x,y,w,h});
+    seen.add(item.key);
+    let el=labelEls.get(item.key);
+    if(!el){
+      el=document.createElement('div');
+      el.className='map-label '+item.cls;
+      el.innerHTML=`<i class="lbl-dot"></i><span class="lbl-name"></span><span class="lbl-price"></span>`;
+      const objOf=()=>item.obj||(item.type==='station'?stationByName[item.id]:(item.type==='board'?boardById[item.id]:districtByName[item.id]));
+      el.addEventListener('mouseenter',()=>{
+        const o=objOf();
+        if(o&&item.type!=='district'){
+          hoveredType=item.type;
+          if(isCommType(item.type)){
+            hovered=null;showCommTip(o,lastMouse.x,lastMouse.y,refPrice);
+          }else{
+            hovered=o;
+            if(item.type==='station') showStationTip(o,lastMouse.x,lastMouse.y);
+            else showHoverTip(o,lastMouse.x,lastMouse.y);
+          }
+        }
+        el.classList.add('is-hover');
+      });
+      el.addEventListener('mouseleave',()=>{
+        hovered=null;hoveredType=null;hideTip();el.classList.remove('is-hover');
+      });
+      el.addEventListener('click',e=>{e.stopPropagation();selectItem({type:item.type,key:item.id},true);});
+      layer.appendChild(el);labelEls.set(item.key,el);
+    }
+    el.className='map-label '+item.cls+(selected&&selected.key===item.name?' is-selected':'');
+    el.querySelector('.lbl-name').textContent=item.name;
+    el.querySelector('.lbl-price').textContent=item.type==='station'?'':wan(item.price);
+    let tag=el.querySelector('.lbl-tag');
+    if(item.tier==='low'){
+      if(!tag){tag=document.createElement('span');tag.className='lbl-tag';tag.textContent='低';el.appendChild(tag);}
+    }else if(tag) tag.remove();
+    el.style.left=x+'px';el.style.top=y+'px';el.style.display='inline-flex';
+  }
+  labelEls.forEach((el,k)=>{if(!seen.has(k)){el.style.display='none';}});
+  renderFocusBadge();
+}
+
+/* ---------- 右侧卷宗面板 ---------- */
+/* ---------- 卷宗公共组件 ---------- */
+function statTilesHtml(pairs){
+  return `<div class="stat-grid">${pairs.map(x=>`<div class="stat-tile"><div class="st-k">${x[0]}</div><div class="st-v">${x[1]}<small>${x[2]||''}</small></div></div>`).join('')}</div>`;
+}
+function historySectionHtml(s,sub){
+  return `<section class="section">
+    <div class="section-head">历史房价走势 <span>${sub||'2017年1月 — 2026年12月'}</span></div>
+    <div class="chart-box" id="history-chart">${historyChart(s)}<div class="chart-tip" id="chart-tip"></div></div>
+  </section>`;
+}
+function miniBarsHtml(arr){
+  const mx=Math.max(...arr),mn=Math.min(...arr);
+  return `<section class="section">
+    <div class="section-head">2026年逐月挂牌价 <span>元/㎡ · 实测</span></div>
+    <div class="mini-bars">${arr.map((val,k)=>{
+      const h=Math.max(6,Math.round((val-mn)/(mx-mn||1)*38));
+      return `<div class="mini-bar-wrap" title="2026年${k+1}月 ${fmt(val)}元/㎡"><div class="mini-bar ${monthIdx===108+k?'is-active':''}" style="height:${h}px"></div><div class="mini-bar-lbl">${k+1}</div></div>`;
+    }).join('')}</div></section>`;
+}
+function keyStatsHtml(st){
+  return `<ul class="kv-list">
+    <li><span>历史峰值</span><b>${st.peakMonth} · ${fmt(st.peak)} 元/㎡</b></li>
+    <li><span>峰值后最大回撤</span><b>${st.drawdown.toFixed(1)}%</b></li>
+    <li><span>2017年至今</span><b>${st.tenYear>=0?'+':''}${st.tenYear.toFixed(1)}%</b></li>
+  </ul>`;
+}
+function distRowHtml(label,counts,labels,colors){
+  const total=counts.reduce((a,b)=>a+b,0)||1;
+  return `<div style="margin-top:8px">
+    <div class="dist-row"><span class="dr-k">${label}</span>
+      <div class="dr-track">${counts.map((c,i)=>`<div class="dr-seg" style="width:${c/total*100}%;background:${colors[i]}" title="${labels[i]}：${c}套（${(c/total*100).toFixed(1)}%）"></div>`).join('')}</div>
+      <span class="dr-val">${counts.length}档</span></div>
+    <div class="dist-legend">${labels.map((l,i)=>`<span><i style="background:${colors[i]}"></i>${l} ${(counts[i]/total*100).toFixed(0)}%</span>`).join('')}</div>
+  </div>`;
+}
+function rankDistrictHtml(){
+  return `<section class="section">
+    <div class="section-head">十六区价格排行 <span>${D.meta.period} · 点击切换</span></div>
+    <ul class="rank-list">${[...D.districts].sort((a,b)=>b.dec-a.dec).map((x,i)=>`
+      <li data-go="district:${x.name}"><span class="rk-no">${String(i+1).padStart(2,'0')}</span>
+        <span><span>${x.name}</span><div class="rk-bar" style="width:${Math.max(8,x.dec/112000*100).toFixed(0)}%"></div></span>
+        <span class="rk-val">${wan(x.dec)}</span></li>`).join('')}</ul>
+  </section>`;
+}
+function sourceNoteHtml(extra){
+  return `<div class="source-note">
+    <b>数据时间</b>：房价统计期 ${D.meta.period} · 数据快照 ${D.meta.generatedAt}。<br>
+    <b>数据口径</b>：16区2017—2026共120个月逐月均价、各区商圈与小区价格榜来自安居客/58同城公开挂牌数据（同源实测，非拟合）；${fmt(D.meta.listings)} 条安居客在售房源聚合出 ${D.meta.boards} 个板块与 ${D.meta.anjukeCommunities} 个小区档案（含真实在售房源样本）；${D.meta.newProjects||0} 个新盘与16区新房均价来自房天下2026年12月公开楼盘数据；板块与站点历史曲线以所属区实测月度序列为骨架，按板块类型与区位特征叠加差异化形变，站点价按邻近板块距离加权推算；小区/新盘坐标按板块、地铁站地址或区级代表点锚定，已在定位条注明来源；热力图随缩放分级加载：全市用区与板块实测锚点，放大后按 ${D.meta.shangquan||0} 个商圈精确坐标、小区/新盘/站点锚点在世界坐标固定网格上反距离插值成面，覆盖北京十六区全部片区（插值区域表示片区价格水平，非逐户门牌实测）；热力强度按固定全局价格色阶归一（1万—18万+元/㎡），与缩放层级和视野位置无关；放大至 12.8 级后显示 ${D.meta.anjukeCommunities||0} 个在售小区、${D.meta.communities||0} 个小区榜与 ${D.meta.newProjects||0} 个新盘价签，青绿「低」标记表示低于当前视野小区中位价，点击价签可看小区档案；地铁 ${D.meta.stations} 站 ${D.meta.lines} 线按官方配色叠加，坐标GCJ-02。<br>
+    <b>开源参考</b>：Echoetic/Beijing_Second-hand_House_Analysis · yyn0210/lianjia-beike-spider-raw · Crush0nyou/beike-lianjia · lihansunbai/Fang_Scrapy${extra?'<br>'+extra:''}
+  </div>`;
+}
+function heroHtml(series,label){
+  const v=priceAt(series),d=delta(series);
+  return `<div class="price-hero">
+    <div class="ph-label">${M[monthIdx].replace('-','年')}月 · ${label}</div>
+    <div class="ph-value">${fmt(v)}<small>元 / ㎡</small></div>
+    <div class="ph-deltas">
+      <span>环比上月 ${deltaHtml(d.mom)}</span>
+      <span>同比上年 ${deltaHtml(d.yoy)}</span>
+      <span>较全市 ${v>=citySeries[monthIdx]?'高':'低'} ${Math.abs(Math.round((v/citySeries[monthIdx]-1)*100))}%</span>
+    </div>
+  </div>`;
+}
+function linePills(lines){
+  return lines.map(l=>`<span class="line-badge" style="background:${l.color}"><i></i>${l.short}</span>`).join('');
+}
+
+function bindPaneCommon(s){
+  bindHistoryChart(s);
+  document.querySelectorAll('#pane-content [data-go]').forEach(li=>li.addEventListener('click',()=>{
+    const [t,k]=li.getAttribute('data-go').split(':');
+    selectItem({type:t,key:k},true);
+  }));
+}
+
+function renderPane(){
+  const el=document.getElementById('pane-content');
+  if(!selected||selected.type==='city'){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+  if(selected.type==='station'){renderStationPane(el,selected.key);return;}
+  if(selected.type==='community'){renderCommunityPane(el,selected.key);return;}
+  if(selected.type==='anjukeCommunity'){renderAnjukeCommunityPane(el,selected.key);return;}
+  if(selected.type==='project'){renderProjectPane(el,selected.key);return;}
+  const isBoard=selected.type==='board';
+  const item=isBoard?boardById[selected.key]:districtByName[selected.key];
+  if(!item){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+
+  if(isBoard){
+    const s=item.series,v=priceAt(s),dObj=districtByName[item.district];
+    const stats=[
+      ['挂牌样本',fmt(item.n),'套'],['中位总价',fmt(item.avgTotal),'万'],
+      ['中位面积',item.avgArea,'㎡'],['建成年代',item.avgYear,'年'],
+      ['价格下四分位',wan(item.p25),''],['价格上四分位',wan(item.p75),'']
+    ];
+    const colors=['#5d7f76','#94ab8e','#d6bd72','#d28e4c','#b5452f'];
+    el.innerHTML=`
+      <div class="pane-tag">板块志</div>
+      <h2 class="pane-title">${item.name}</h2>
+      <div class="pane-subtitle">
+        <a class="pane-shortcut" data-go="district:${item.district}">${item.district}</a> · ${item.n} 套挂牌样本 · 中位单价口径
+      </div>
+      <div class="pill-row"><span class="tag-badge">${item.archetypeLabel}</span>
+        <span class="tag-badge" style="background:rgba(43,38,34,.06);color:var(--ink-2);border-color:var(--hairline)">较${item.district}均价 ${item.vsDistrict>=0?'+':''}${item.vsDistrict}%</span>
+      </div>
+      ${heroHtml(s,'二手住宅挂牌单价（中位）')}
+      ${statTilesHtml(stats)}
+      <section class="section">
+        <div class="section-head">挂牌房源结构 <span>${fmt(item.n)} 套样本</span></div>
+        ${distRowHtml('单价',item.priceBins,['<3万','3-5万','5-8万','8-12万','12万+'],colors)}
+        ${distRowHtml('面积',item.areaBins,['<50㎡','50-70','70-90','90-120','120㎡+'],colors)}
+        ${distRowHtml('年代',item.yearBins,['<1990','1990-99','2000-09','2010-17','2018后'],['#8d847a','#9c8b78','#b49b7a','#c6952b','#b5452f'])}
+      </section>
+      ${historySectionHtml(s)}
+      <section class="section">
+        <div class="section-head">周期关键节点 <span>本板块实测锚点 + 类型形变</span></div>
+        ${keyStatsHtml(item.stats)}
+      </section>
+      ${miniBarsHtml(s.slice(-12))}
+      <section class="section">
+        <div class="section-head">邻近地铁站 <span>点击进入站点志</span></div>
+        <ul class="station-list">${item.stations.map(st=>`<li data-go="station:${st.name}">
+          <span>${st.name}</span>
+          <span class="station-lines">${st.lines.slice(0,3).map(ln=>{
+            const c=LINE_COLOR_SHORT[ln]||'#8e8e8e';
+            return `<i class="line-pill" style="background:${c}">${ln.replace(/号线.*/,'号线')}</i>`;
+          }).join('')}</span>
+          <span class="station-km">${st.km}km</span></li>`).join('')}</ul>
+      </section>
+      <section class="section">
+        <div class="section-head">毗邻板块 <span>点击切换</span></div>
+        <ul class="station-list">${item.nearbyBoards.map(nb=>`<li data-go="board:${nb.name}">
+          <span>${nb.name}</span><span class="station-km">${nb.district} · ${nb.km}km</span>
+          <span class="station-km" style="color:var(--ink);font-weight:600">${wan(nb.median)}</span></li>`).join('')}</ul>
+      </section>
+      ${rankDistrictHtml()}
+      ${sourceNoteHtml()}`;
+    bindPaneCommon(s);
+    return;
+  }
+
+  // 区志
+  const s=item.series,v=priceAt(s),m12=item.months12;
+  const stats=[
+    ['2026年12月',fmt(item.dec),'元/㎡'],['近一年高点',fmt(Math.max(...m12)),''],
+    ['近一年低点',fmt(Math.min(...m12)),''],['年内变化',((m12[11]/m12[0]-1)*100).toFixed(1)+'%','']
+  ];
+  const anchorBoards=item.boards.map(n=>boardById[n]).filter(Boolean);
+  el.innerHTML=`
+    <div class="pane-tag">区志</div>
+    <h2 class="pane-title">${item.name}</h2>
+    <div class="pane-subtitle">${item.profile} · 北京市行政区</div>
+    <div class="pill-row">
+      <span class="tag-badge">地铁 ${item.stationCount} 站</span>
+      <span class="tag-badge" style="background:rgba(43,38,34,.06);color:var(--ink-2);border-color:var(--hairline)">换乘 ${item.hubCount} 站</span>
+      <span class="tag-badge" style="background:rgba(43,38,34,.06);color:var(--ink-2);border-color:var(--hairline)">${item.lineNames.length} 条线路</span>
+    </div>
+    ${heroHtml(s,'二手住宅挂牌均价（58同城）')}
+    ${statTilesHtml(stats)}
+    ${historySectionHtml(s,'2017—2026 · 安居客逐月实测')}
+    <section class="section">
+      <div class="section-head">周期关键节点 <span>120个月实测</span></div>
+      ${keyStatsHtml(item.stats)}
+    </section>
+    ${miniBarsHtml(m12)}
+    ${anchorBoards.length?`<section class="section">
+      <div class="section-head">本区挂牌板块 <span>安居客房源中位价 · 点击切换</span></div>
+      <ul class="station-list">${anchorBoards.map(b=>`<li data-go="board:${b.name}">
+        <span>${b.name}</span><span class="station-km">${b.n} 套 · ${b.archetypeLabel}</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${wan(b.median)}</span></li>`).join('')}</ul>
+    </section>`:''}
+    <section class="section">
+      <div class="section-head">区内商圈价格榜 <span>58同城实测 · ${D.meta.period}</span></div>
+      <ul class="kv-list">
+        ${item.boardRankHigh.slice(0,5).map((x,i)=>`<li><span>高 ${i+1} · ${x[0]}</span><b>${fmt(x[1])} 元/㎡</b></li>`).join('')}
+        ${item.boardRankLow.slice(0,3).map(x=>`<li><span>低 · ${x[0]}</span><b>${fmt(x[1])} 元/㎡</b></li>`).join('')}
+      </ul>
+    </section>
+    ${item.topStations.length?`<section class="section">
+      <div class="section-head">区内高价地铁站 <span>按邻近板块推算 · 点击看站点志</span></div>
+      <ul class="station-list">${item.topStations.map(x=>`<li data-go="station:${x.name}">
+        <span>${x.name}</span><span class="station-km" style="color:var(--ink);font-weight:600">${wan(x.price)}</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${item.newHouse?`<section class="section">
+      <div class="section-head">本区新房均价 <span>房天下 · ${D.meta.period} · 环比</span></div>
+      <ul class="kv-list"><li><span>新房参考均价</span><b>${fmt(item.newHouse[0])} 元/㎡</b></li>
+        <li><span>环比上月</span><b>${item.newHouse[1]>=0?'+':''}${item.newHouse[1].toFixed(2)}%</b></li>
+        <li><span>与二手房价差</span><b>${item.newHouse[0]>=item.dec?'+':''}${Math.round((item.newHouse[0]/item.dec-1)*100)}%</b></li></ul>
+    </section>`:''}
+    ${(commByDistrict[item.name]||[]).length?`<section class="section">
+      <div class="section-head">本区小区价格榜 <span>58同城实测 · 点击看小区志</span></div>
+      <ul class="station-list">${commByDistrict[item.name].slice(0,8).map(c=>`<li data-go="community:${c.name}">
+        <span>${c.name}</span><span class="station-km">${GROUP_LABEL[c.group]}</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${wan(c.price)}</span></li>`).join('')}</ul>
+      <div style="font-size:10px;color:var(--ink-3);margin-top:6px">完整 ${commByDistrict[item.name].length} 个小区见顶部「小区·新盘」名录</div>
+    </section>`:''}
+    ${(projByDistrict[item.name]||[]).length?`<section class="section">
+      <div class="section-head">本区在售新盘 <span>房天下 · 点击看楼盘志</span></div>
+      <ul class="station-list">${projByDistrict[item.name].slice(0,8).map(p=>`<li data-go="project:${p.name}">
+        <span>${p.name}</span><span class="station-km">${p.area||p.type||'新盘'}</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${p.price?wan(p.price):'待定'}</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${rankDistrictHtml()}
+    ${sourceNoteHtml()}`;
+  bindPaneCommon(s);
+}
+
+/* ---------- 站点志 ---------- */
+function renderStationPane(el,name){
+  const s=stationByName[name];
+  if(!s){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+  const v=priceAt(s.series);
+  const firstLine=s.lines[0];
+  const lineObj=D.subway.lines.find(l=>l.name===firstLine.name);
+  const along=(lineObj?lineObj.stations:[]).map(sn=>stationByName[sn]).filter(Boolean);
+  const alongMin=Math.min(...along.map(x=>x.series[monthIdx])),alongMax=Math.max(...along.map(x=>x.series[monthIdx]));
+  el.innerHTML=`
+    <div class="pane-tag">站点志</div>
+    <h2 class="pane-title">${s.name}</h2>
+    <div class="pane-subtitle">${s.isHub?'换乘枢纽站':'地铁普通站'} · ${s.district}${s.board?` · 近${s.board} ${s.boardKm}km`:''}</div>
+    <div class="pill-row">${linePills(s.lines)}</div>
+    ${heroHtml(s.series,'站点周边二手住宅推算单价')}
+    <section class="section">
+      <div class="section-head">站点档案 <span>线路拓扑与区位</span></div>
+      <ul class="kv-list">
+        <li><span>所属行政区</span><b>${s.district}</b></li>
+        <li><span>途经线路</span><b>${s.lines.length} 条 · ${s.isHub?'换乘站':'单线站'}</b></li>
+        <li><span>最近板块</span><b>${s.board?s.board+'（'+s.boardKm+'km）':'—'}</b></li>
+        <li><span>周边1.6km站点</span><b>${s.density} 站</b></li>
+        <li><span>价格推算口径</span><b style="font-weight:400;font-size:10.5px;color:var(--ink-2)">${s.priceModel}</b></li>
+      </ul>
+    </section>
+    ${historySectionHtml(s.series)}
+    <section class="section">
+      <div class="section-head">周期关键节点 <span>周边板块加权</span></div>
+      ${keyStatsHtml(s.stats)}
+    </section>
+    ${miniBarsHtml(s.series.slice(-12))}
+    ${along.length?`<section class="section">
+      <div class="section-head">${firstLine.short}沿线价格带 <span>${M[monthIdx].replace('-','年')}月 · 点击站点切换</span></div>
+      <div class="line-strip">${along.map(x=>{
+        const pv=x.series[monthIdx];
+        const w=Math.max(6,(pv-alongMin)/(alongMax-alongMin||1)*58+6);
+        return `<div class="line-stop ${x.name===s.name?'is-here':''}" data-go="station:${x.name}">
+          <i class="ls-dot" style="background:${firstLine.color}"></i>
+          <span>${x.name}${x.isHub?' ⇄':''}<span style="display:inline-block;height:3px;border-radius:2px;background:${firstLine.color};opacity:.45;margin-left:6px;width:${w.toFixed(0)}%;max-width:110px;vertical-align:1px"></span></span>
+          <span class="ls-val">${wan(pv)}</span></div>`;
+      }).join('')}</div>
+    </section>`:''}
+    ${s.adjacent.length?`<section class="section">
+      <div class="section-head">线路相邻站 <span>点击切换</span></div>
+      <ul class="station-list">${s.adjacent.map(a=>`<li data-go="station:${a.name}">
+        <span>${a.name}</span><span class="station-lines"><i class="line-pill" style="background:${a.color}">${a.line}</i></span>
+        <span class="station-km">${a.km}km</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${s.nearbyBoards.length?`<section class="section">
+      <div class="section-head">周边板块价格 <span>点击切换板块志</span></div>
+      <ul class="station-list">${s.nearbyBoards.map(b=>`<li data-go="board:${b.name}">
+        <span>${b.name}</span><span class="station-km">${b.district} · ${b.km}km</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${wan(b.median)}</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${rankDistrictHtml()}
+    ${sourceNoteHtml('站点价格与历史走势由邻近板块加权推算，用于比较站点区位的相对价格水平，不代表具体小区成交价。')}`;
+  bindPaneCommon(s.series);
+}
+
+/* ---------- 定位条 / 邻近地铁 / 真实房源表 ---------- */
+function locBarHtml(item,type){
+  const src=item.locSource||'板块内近似定位';
+  const label=type==='project'?'楼盘':'小区';
+  return `<div class="loc-bar"><span>定位：<b>${src}</b><br><span style="font-size:9.5px;color:var(--ink-3)">${item.lng.toFixed(4)}, ${item.lat.toFixed(4)} · GCJ-02</span></span>
+    <button class="loc-btn" data-locate="${type}:${item.name}" type="button">地图定位 ›</button></div>`;
+}
+function nearbyStationsHtml(item){
+  if(!item.nearbyStations||!item.nearbyStations.length) return '';
+  return `<section class="section">
+    <div class="section-head">周边地铁站 <span>点击展开站点志</span></div>
+    <ul class="station-list">${item.nearbyStations.map(st=>`<li data-go="station:${st.name}">
+      <span>${st.name}</span><span class="station-km">直线距离</span>
+      <span class="station-km" style="color:var(--ink);font-weight:600">${st.km} km</span></li>`).join('')}</ul>
+  </section>`;
+}
+function sampleTableHtml(samples,title){
+  if(!samples||!samples.length) return '';
+  return `<section class="section">
+    <div class="section-head">${title||'真实在售房源样本'} <span>安居客挂牌 · 按单价排序</span></div>
+    <table class="sample-table"><thead><tr><th>户型 / 面积</th><th>朝向 · 楼层</th><th style="text-align:right">总价</th><th style="text-align:right">单价</th></tr></thead>
+    <tbody>${samples.map(s=>`<tr>
+      <td>${s.layout||'—'} · ${s.area}㎡</td>
+      <td>${s.orient||'—'} · ${s.floor||'—'}</td>
+      <td class="num">${s.total}万</td>
+      <td class="pri">${fmt(s.price)}</td></tr>`).join('')}</tbody></table>
+  </section>`;
+}
+function bindLocateButtons(){
+  document.querySelectorAll('#pane-content [data-locate]').forEach(btn=>btn.addEventListener('click',()=>{
+    const [t,k]=btn.getAttribute('data-locate').split(':');
+    selectItem({type:t,key:k},true);
+  }));
+}
+
+/* ---------- 58小区志 ---------- */
+function renderCommunityPane(el,name){
+  const c=commByName[name];
+  if(!c){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+  const dist=districtByName[c.district];
+  const diff=dist?Math.round((c.price/dist.dec-1)*100):0;
+  const peers=(commByDistrict[c.district]||[]).filter(x=>x.group===c.group);
+  el.innerHTML=`
+    <div class="pane-tag">小区志 · 58同城榜</div>
+    <h2 class="pane-title">${c.name}</h2>
+    <div class="pane-subtitle"><a class="pane-shortcut" data-go="district:${c.district}">${c.district}</a> · ${GROUP_LABEL[c.group]} · ${c.priceSource||'58同城挂牌参考价'}</div>
+    ${locBarHtml(c,'community')}
+    <div class="price-hero">
+      <div class="ph-label">${D.meta.period} · 小区挂牌均价</div>
+      <div class="ph-value">${fmt(c.price)}<small>元 / ㎡</small></div>
+      <div class="ph-deltas">
+        <span>环比 ${deltaHtml(c.change)}</span>
+        <span>较${c.district}均价 ${diff>=0?'高':'低'} ${Math.abs(diff)}%</span>
+      </div>
+    </div>
+    <section class="section">
+      <div class="section-head">小区档案 <span>实测挂牌口径</span></div>
+      <ul class="kv-list">
+        <li><span>所属行政区</span><b>${c.district}</b></li>
+        <li><span>所在榜单</span><b>${GROUP_LABEL[c.group]}</b></li>
+        ${c.board?`<li><span>所属板块</span><b>${c.board}</b></li>`:''}
+        <li><span>挂牌均价</span><b>${fmt(c.price)} 元/㎡</b></li>
+        <li><span>环比变化</span><b>${c.change>=0?'+':''}${c.change.toFixed(2)}%</b></li>
+        <li><span>较区均价</span><b>${diff>=0?'+':''}${diff}%</b></li>
+        ${c.listingN?`<li><span>安居客在售样本</span><b>${c.listingN} 套</b></li>`:''}
+        ${c.avgArea?`<li><span>样本中位面积</span><b>${c.avgArea} ㎡</b></li>`:''}
+        ${c.avgYear?`<li><span>样本中位建成年</span><b>${c.avgYear} 年</b></li>`:''}
+      </ul>
+    </section>
+    ${sampleTableHtml(c.samples)}
+    ${nearbyStationsHtml(c)}
+    <section class="section">
+      <div class="section-head">同区${GROUP_LABEL[c.group]} <span>点击切换并定位</span></div>
+      <ul class="station-list">${peers.map(x=>`<li data-go="community:${x.name}">
+        <span>${x.name}</span><span class="station-km">${x.change>=0?'+':''}${x.change.toFixed(2)}%</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${wan(x.price)}</span></li>`).join('')}</ul>
+    </section>
+    ${rankDistrictHtml()}
+    ${sourceNoteHtml('小区榜为58同城公开挂牌参考价，同一小区不同楼层、户型、装修会有较大差异，非成交价；小区坐标为行政区或板块内近似定位。')}`;
+  bindPaneCommon(citySeries);
+  bindLocateButtons();
+}
+
+/* ---------- 安居客在售小区志 ---------- */
+function renderAnjukeCommunityPane(el,name){
+  const c=anjukeByName[name];
+  if(!c){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+  const dist=districtByName[c.district];
+  const diff=dist?Math.round((c.price/dist.dec-1)*100):0;
+  const bDiff=c.boardMedian?Math.round((c.price/c.boardMedian-1)*100):null;
+  const peers=(anjukeByDistrict[c.district]||[]).filter(x=>x.board===c.board&&x.name!==c.name)
+    .sort((a,b)=>b.n-a.n).slice(0,8);
+  el.innerHTML=`
+    <div class="pane-tag">在售小区 · 安居客实测</div>
+    <h2 class="pane-title">${c.name}</h2>
+    <div class="pane-subtitle">
+      <a class="pane-shortcut" data-go="district:${c.district}">${c.district}</a> ·
+      <a class="pane-shortcut" data-go="board:${c.board}">${c.board}</a> · ${c.n} 套在售挂牌样本
+    </div>
+    ${locBarHtml(c,'anjukeCommunity')}
+    <div class="price-hero">
+      <div class="ph-label">${D.meta.period} · 在售挂牌中位单价</div>
+      <div class="ph-value">${fmt(c.price)}<small>元 / ㎡</small></div>
+      <div class="ph-deltas">
+        <span>区间 ${wan(c.minPrice)}—${wan(c.maxPrice)}</span>
+        <span>较${c.district}均价 ${diff>=0?'高':'低'} ${Math.abs(diff)}%</span>
+        ${bDiff!==null?`<span>较${c.board}中位 ${bDiff>=0?'+':''}${bDiff}%</span>`:''}
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="st-k">在售挂牌样本</div><div class="st-v">${c.n}<small>套</small></div></div>
+      <div class="stat-tile"><div class="st-k">中位总价</div><div class="st-v">${c.avgTotal}<small>万</small></div></div>
+      <div class="stat-tile"><div class="st-k">中位面积</div><div class="st-v">${c.avgArea}<small>㎡</small></div></div>
+      <div class="stat-tile"><div class="st-k">建成年代</div><div class="st-v">${c.avgYear||'—'}<small>年</small></div></div>
+    </div>
+    <section class="section">
+      <div class="section-head">小区档案 <span>安居客挂牌明细统计</span></div>
+      <ul class="kv-list">
+        <li><span>所属行政区 / 板块</span><b>${c.district} · ${c.board}</b></li>
+        <li><span>单价下四分位 / 上四分位</span><b>${wan(c.p25)} / ${wan(c.p75)}</b></li>
+        <li><span>常见户型</span><b>${(c.topLayouts||[]).join(' · ')||'—'}</b></li>
+        <li><span>房源标签</span><b style="font-weight:400;font-size:10.5px;color:var(--ink-2)">${(c.topTags||[]).join(' · ')||'—'}</b></li>
+      </ul>
+    </section>
+    ${sampleTableHtml(c.samples)}
+    ${nearbyStationsHtml(c)}
+    ${peers.length?`<section class="section">
+      <div class="section-head">同板块其他小区 <span>点击切换并定位</span></div>
+      <ul class="station-list">${peers.map(x=>`<li data-go="anjukeCommunity:${x.name}">
+        <span>${x.name}</span><span class="station-km">${x.n} 套 · ${x.avgArea}㎡</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${wan(x.price)}</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${rankDistrictHtml()}
+    ${sourceNoteHtml('小区档案由安居客12,129条在售挂牌房源按「小区名称」聚合，单价与总价均为挂牌中位数；坐标为所属板块内近似定位，非小区门牌精确坐标，不代表成交价。')}`;
+  bindPaneCommon(citySeries);
+  bindLocateButtons();
+}
+
+/* ---------- 新盘志 ---------- */
+function renderProjectPane(el,name){
+  const p=projByName[name];
+  if(!p){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+  const dist=districtByName[p.district];
+  const nh=dist&&dist.newHouse?dist.newHouse[0]:null;
+  const diff=p.price&&nh?Math.round((p.price/nh-1)*100):null;
+  const peers=(projByDistrict[p.district]||[]).filter(x=>x.name!==p.name);
+  el.innerHTML=`
+    <div class="pane-tag">新盘志</div>
+    <h2 class="pane-title">${p.name}</h2>
+    <div class="pane-subtitle"><a class="pane-shortcut" data-go="district:${p.district}">${p.district}</a>${p.area?' · '+p.area:''} · 房天下新房数据</div>
+    ${locBarHtml(p,'project')}
+    <div class="pill-row"><span class="tag-badge">${p.type||'在售楼盘'}</span>
+      ${p.price?'':'<span class="tag-badge" style="background:rgba(43,38,34,.06);color:var(--ink-2);border-color:var(--hairline)">价格待定</span>'}
+    </div>
+    <div class="price-hero">
+      <div class="ph-label">${D.meta.period} · 新房参考均价</div>
+      <div class="ph-value">${p.price?fmt(p.price):'待定'}${p.price?'<small>元 / ㎡</small>':''}</div>
+      <div class="ph-deltas">
+        ${nh?`<span>较${p.district}新房均价 ${diff>=0?'高':'低'} ${Math.abs(diff)}%</span>`:''}
+        ${dist?`<span>较二手均价 ${p.price?Math.round((p.price/dist.dec-1)*100)+'%':'—'}</span>`:''}
+      </div>
+    </div>
+    <section class="section">
+      <div class="section-head">楼盘档案 <span>公开楼盘信息</span></div>
+      <ul class="kv-list">
+        <li><span>所属行政区</span><b>${p.district}</b></li>
+        <li><span>板块 / 位置</span><b>${p.area||'—'}</b></li>
+        <li><span>物业类型</span><b>${p.type||'—'}</b></li>
+        <li><span>参考均价</span><b>${p.price?fmt(p.price)+' 元/㎡':'待定'}</b></li>
+        ${nh?`<li><span>${p.district}新房均价</span><b>${fmt(nh)} 元/㎡ <small style="font-weight:400;color:var(--ink-3)">${dist.newHouse[2]||''}</small></b></li>`:''}
+        <li><span>公开标注</span><b style="font-weight:400;font-size:10.5px;color:var(--ink-2);text-align:right">${p.note||'—'}</b></li>
+      </ul>
+    </section>
+    ${nearbyStationsHtml(p)}
+    ${peers.length?`<section class="section">
+      <div class="section-head">同区其他新盘 <span>点击切换并定位</span></div>
+      <ul class="station-list">${peers.slice(0,10).map(x=>`<li data-go="project:${x.name}">
+        <span>${x.name}</span><span class="station-km">${x.area||x.type||''}</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${x.price?wan(x.price):'待定'}</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${rankDistrictHtml()}
+    ${sourceNoteHtml('新盘价格为房天下研究院公布的开发商近期开盘销售参考价，仅供市场参考，具体以售楼处实际报价为准；公开地址含地铁站的按方位距离推算位置，其余为区级近似定位。')}`;
+  bindPaneCommon(citySeries);
+  bindLocateButtons();
+}
+
+function overviewHtml(){
+  const cur=citySeries[monthIdx],d=delta(citySeries);
+  return `
+    <div class="pane-tag">市情总览</div>
+    <h2 class="pane-title">北京 · 二手住宅</h2>
+    <div class="pane-subtitle">十六区 · 六十八板块 · 三百二十九地铁站 · 十载价格脉络</div>
+    <div class="price-hero">
+      <div class="ph-label">${M[monthIdx].replace('-','年')}月 · 全市加权参考均价</div>
+      <div class="ph-value">${fmt(cur)}<small>元 / ㎡</small></div>
+      <div class="ph-deltas">
+        <span>环比 ${deltaHtml(d.mom)}</span><span>同比 ${deltaHtml(d.yoy)}</span>
+        <span>较2017年 ${((cur/citySeries[0]-1)*100).toFixed(1)}%</span>
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="st-k">挂牌房源样本</div><div class="st-v">${fmt(D.meta.listings)}<small>套</small></div></div>
+      <div class="stat-tile"><div class="st-k">在售小区 / 榜上小区</div><div class="st-v">${D.meta.anjukeCommunities}<small> / ${D.meta.communities}个</small></div></div>
+      <div class="stat-tile"><div class="st-k">新盘 / 地铁站点</div><div class="st-v">${D.meta.newProjects}<small>盘 · ${D.meta.stations}站</small></div></div>
+      <div class="stat-tile"><div class="st-k">房价统计期</div><div class="st-v" style="font-size:13px">${D.meta.period}<small></small></div></div>
+    </div>
+    ${D.marketSnapshot?`<section class="section">
+      <div class="section-head">北京楼市实时速览 <span>${D.marketSnapshot.period}</span></div>
+      <div class="market-strip">
+        <div class="market-card"><div class="mk-t">新房网签</div>
+          <div class="mk-v">${fmt(D.marketSnapshot.newDeals)}<small style="font-size:10px;font-weight:400"> 套</small></div>
+          <div class="mk-s">环比 <span class="${D.marketSnapshot.newDealsChg>=0?'delta-up':'delta-down'}">${D.marketSnapshot.newDealsChg>=0?'+':''}${D.marketSnapshot.newDealsChg}%</span> · 均价约 5.9万/㎡</div></div>
+        <div class="market-card"><div class="mk-t">二手房成交</div>
+          <div class="mk-v">1.0<small style="font-size:10px;font-weight:400"> 万套</small></div>
+          <div class="mk-s">环比 <span class="${D.marketSnapshot.secondDealsChg>=0?'delta-up':'delta-down'}">+${D.marketSnapshot.secondDealsChg}%</span> · 挂牌均价 5.3万/㎡</div></div>
+      </div>
+      <div style="font-size:9.5px;color:var(--ink-3);margin-top:5px">来源：${D.marketSnapshot.source}</div>
+    </section>`:''}
+    ${historySectionHtml(citySeries,'2017—2026 · 十六区加权')}
+    ${rankDistrictHtml()}
+    <section class="section">
+      <div class="section-head">如何阅读此图</div>
+      <div style="font-size:11.5px;line-height:1.75;color:var(--ink-2);margin-top:8px;">
+        悬停任意板块或地铁站，热力随之响应并浮现即时单价与迷你走势；点击「小区·新盘」名录中的任意条目，地图将平滑定位到其所在位置并插上定位针。点击板块、行政区或地铁站，展开各自的十年曲线、结构分布与关联站点。顶部「更新」一键拉取最新数据，拖动底部年代标尺或按空格键观察价格版图随时间的推移。
+      </div>
+    </section>
+    ${sourceNoteHtml()}`;
+}
+function bindRank(){
+  document.querySelectorAll('#pane-content [data-district]').forEach(li=>li.addEventListener('click',()=>{
+    selectItem({type:'district',key:li.getAttribute('data-district')},true);
+  }));
+}
+
+/* ---------- 历史走势 SVG 曲线 ---------- */
+function historyChart(series){
+  const W=310,H=142,pl=38,pr=8,pt=12,pb=22;
+  const mn=Math.floor(Math.min(...series)*0.9/5000)*5000;
+  const mx=Math.ceil(Math.max(...series)*1.05/5000)*5000;
+  const X=i=>pl+i/(N-1)*(W-pl-pr);
+  const Y=v=>pt+(1-(v-mn)/(mx-mn||1))*(H-pt-pb);
+  const line=series.map((v,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const area=line+` L${X(N-1).toFixed(1)},${H-pb} L${pl},${H-pb} Z`;
+  let grid='';
+  for(let k=0;k<=3;k++){
+    const v=mn+(mx-mn)*k/3,y=Y(v);
+    grid+=`<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W-pr}" y2="${y.toFixed(1)}" stroke="rgba(43,38,34,.1)" stroke-dasharray="2 3"/><text x="${pl-5}" y="${(y+3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8d847a">${(v/10000).toFixed(1)}万</text>`;
+  }
+  let years='';
+  for(let y=2017;y<=2026;y+=2){
+    const i=(y-2017)*12+6;
+    years+=`<text x="${X(i).toFixed(1)}" y="${H-5}" text-anchor="middle" font-size="9" fill="#8d847a">${String(y).slice(2)}</text>`;
+  }
+  const cx=X(monthIdx),cy=Y(series[monthIdx]);
+  return `<svg viewBox="0 0 ${W} ${H}" id="hist-svg" data-mn="${mn}" data-mx="${mx}">
+    <defs><linearGradient id="hist-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b5452f" stop-opacity=".26"/><stop offset="100%" stop-color="#b5452f" stop-opacity="0"/></linearGradient></defs>
+    ${grid}${years}
+    <path d="${area}" fill="url(#hist-fill)"/>
+    <path d="${line}" fill="none" stroke="#b5452f" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="${cx.toFixed(1)}" y1="${pt}" x2="${cx.toFixed(1)}" y2="${H-pb}" stroke="#2b2622" stroke-width=".9" stroke-dasharray="3 3" opacity=".55"/>
+    <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.8" fill="#b5452f" stroke="#faf6ed" stroke-width="1.6"/>
+    <line id="hist-hover-line" x1="0" y1="${pt}" x2="0" y2="${H-pb}" stroke="#b5452f" stroke-width=".8" style="display:none"/>
+    <circle id="hist-hover-dot" r="3" fill="#2b2622" stroke="#faf6ed" stroke-width="1.2" style="display:none"/>
+  </svg>`;
+}
+function bindHistoryChart(series){
+  const svg=document.getElementById('hist-svg');if(!svg) return;
+  const tip=document.getElementById('chart-tip'),box=document.getElementById('history-chart');
+  const W=310,pl=38,pr=8,pt=12,pb=22,mn=+svg.getAttribute('data-mn'),mx=+svg.getAttribute('data-mx');
+  const X=i=>pl+i/(N-1)*(W-pl-pr),Y=v=>pt+(1-(v-mn)/(mx-mn||1))*(142-pt-pb);
+  svg.addEventListener('mousemove',e=>{
+    const r=svg.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width*W;
+    const i=Math.max(0,Math.min(N-1,Math.round((x-pl)/(W-pl-pr)*(N-1))));
+    const hl=document.getElementById('hist-hover-line'),hd=document.getElementById('hist-hover-dot');
+    hl.setAttribute('x1',X(i));hl.setAttribute('x2',X(i));hl.style.display='';
+    hd.setAttribute('cx',X(i));hd.setAttribute('cy',Y(series[i]));hd.style.display='';
+    tip.innerHTML=`${M[i].replace('-','年')}月 · <b>${fmt(series[i])}</b> 元/㎡`;
+    tip.style.display='block';
+    tip.style.left=Math.max(4,Math.min(box.clientWidth-150,e.clientX-box.getBoundingClientRect().left-40))+'px';
+    tip.style.top='4px';
+  });
+  svg.addEventListener('mouseleave',()=>{
+    const hl=document.getElementById('hist-hover-line'),hd=document.getElementById('hist-hover-dot');
+    if(hl)hl.style.display='none';if(hd)hd.style.display='none';
+    tip.style.display='none';
+  });
+  svg.addEventListener('click',e=>{
+    const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W;
+    const i=Math.max(0,Math.min(N-1,Math.round((x-pl)/(W-pl-pr)*(N-1))));
+    setMonth(i);
+  });
+}
+
+/* ---------- 选中与时间轴 ---------- */
+/* 统一取任意选中对象的坐标、名称与价格，供地图定位与浮签使用 */
+function getTarget(item){
+  if(!item) return null;
+  const t=item.type,k=item.key;
+  if(t==='board'){const o=boardById[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:priceAt(o.series),zoom:13.2};}
+  if(t==='district'){const o=districtByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:priceAt(o.series),zoom:11.4};}
+  if(t==='station'){const o=stationByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:priceAt(o.series),zoom:15.0};}
+  if(t==='community'){const o=commByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.6};}
+  if(t==='anjukeCommunity'){const o=anjukeByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.6};}
+  if(t==='project'){const o=projByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.4};}
+  return null;
+}
+function renderFocusBadge(){
+  const el=document.getElementById('focus-badge');
+  const tg=selected&&selected.type!=='city'?getTarget(selected):null;
+  if(!map||!tg||!['community','anjukeCommunity','project'].includes(selected.type)){
+    el.style.display='none';return;
+  }
+  const pt=map.projectToContainer(new TMap.LatLng(tg.lat,tg.lng));
+  const x=pt.getX(),y=pt.getY(),vp=document.getElementById('viewport-frame');
+  if(x<20||y<40||x>vp.clientWidth-20||y>vp.clientHeight-10){el.style.display='none';return;}
+  el.innerHTML=`${tg.name}<small>${tg.price?wan(tg.price)+'/㎡':'价格待定'}</small>`;
+  el.style.left=x+'px';el.style.top=y+'px';el.style.display='block';
+}
+function selectItem(item,fly){
+  selected=item;
+  renderPane();renderLabels();
+  const tg=getTarget(item);
+  if(boardRingLayer){
+    let geos=[];
+    if(tg&&['board','station'].includes(item.type)) geos=[{id:'ring_sel',styleId:'ring',position:new TMap.LatLng(tg.lat,tg.lng)}];
+    boardRingLayer.setGeometries(geos);
+  }
+  if(pinLayer){
+    let geos=[];
+    if(tg&&['community','anjukeCommunity','project'].includes(item.type))
+      geos=[{id:'pin_sel',styleId:item.type==='project'?'proj':'comm',position:new TMap.LatLng(tg.lat,tg.lng)}];
+    pinLayer.setGeometries(geos);
+  }
+  if(fly&&map&&tg){
+    map.easeTo({center:new TMap.LatLng(tg.lat,tg.lng),zoom:tg.zoom},{duration:760});
+    if(window.innerWidth<=760) document.getElementById('workspace-body').classList.add('mobile-pane-open');
+  }
+  renderFocusBadge();
+}
+function setMonth(i){
+  monthIdx=Math.max(0,Math.min(N-1,i));
+  const label=M[monthIdx].replace('-','年')+'月';
+  document.getElementById('tl-date').textContent=label;
+  document.getElementById('era-ym').textContent=label;
+  document.getElementById('scrubber-bubble').textContent=label;
+  document.getElementById('scrubber-playhead').style.left=((monthIdx/(N-1))*100)+'%';
+  document.querySelectorAll('#era-bands .band-cell').forEach((c,k)=>c.classList.toggle('is-active',k===Math.floor(monthIdx/12)));
+  document.getElementById('scrubber-track').setAttribute('aria-valuenow',M[monthIdx].slice(0,4));
+  refreshHeat();renderLabels();renderPane();
+  if(hovered) showHoverTip(hovered,lastMouse.x,lastMouse.y);
+}
+function initTimeline(){
+  const bands=document.getElementById('era-bands');
+  const tints=['#6e6a62','#7c6e5e','#8a725a','#7a6556','#6a665f','#8c6250','#9c6b4f','#b0734c','#a75b42','#b5452f'];
+  for(let y=2017;y<=2026;y++){
+    const d=document.createElement('div');
+    d.className='band-cell';d.style.background=tints[y-2017];d.textContent=String(y);
+    bands.appendChild(d);
+  }
+  const track=document.getElementById('scrubber-track');
+  const toIdx=e=>{
+    const r=track.getBoundingClientRect();
+    return Math.round(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*(N-1));
+  };
+  let dragging=false;
+  track.addEventListener('pointerdown',e=>{dragging=true;track.classList.add('is-dragging');track.setPointerCapture(e.pointerId);setMonth(toIdx(e));});
+  track.addEventListener('pointermove',e=>{if(dragging)setMonth(toIdx(e));});
+  track.addEventListener('pointerup',e=>{dragging=false;track.classList.remove('is-dragging');});
+  document.getElementById('act-play').addEventListener('click',togglePlay);
+  document.getElementById('act-speed').addEventListener('click',()=>{
+    speed=speed===1?2:(speed===2?4:1);
+    document.getElementById('act-speed').textContent=speed+'×';
+    if(playing){stopPlay();startPlay();}
+  });
+  window.addEventListener('keydown',e=>{
+    if(document.activeElement&&document.activeElement.tagName==='INPUT') return;
+    if(e.code==='Space'){e.preventDefault();togglePlay();}
+    else if(e.code==='ArrowRight'){e.preventDefault();setMonth(monthIdx+(e.shiftKey?12:1));}
+    else if(e.code==='ArrowLeft'){e.preventDefault();setMonth(monthIdx-(e.shiftKey?12:1));}
+  });
+}
+function startPlay(){
+  playing=true;
+  document.getElementById('act-play').classList.add('playing');
+  document.getElementById('ico-play').style.display='none';
+  document.getElementById('ico-pause').style.display='';
+  playTimer=setInterval(()=>{if(monthIdx>=N-1)setMonth(0);else setMonth(monthIdx+1);},620/speed);
+}
+function stopPlay(){
+  playing=false;clearInterval(playTimer);
+  document.getElementById('act-play').classList.remove('playing');
+  document.getElementById('ico-play').style.display='';
+  document.getElementById('ico-pause').style.display='none';
+}
+function togglePlay(){playing?stopPlay():startPlay();}
+
+/* ---------- 搜索 ---------- */
+function runSearch(q){
+  const box=document.getElementById('map-search-box'),list=document.getElementById('search-results');
+  q=(q||'').trim();
+  if(!q){list.style.display='none';box.classList.remove('has-results');return;}
+  const ql=q.toLowerCase();
+  const hits=[];
+  for(const b of D.boards) if(b.name.includes(q)||b.district.includes(q)) hits.push({type:'board',key:b.name,sub:b.district+' · '+wan(priceAt(b.series))});
+  for(const d of D.districts) if(d.name.includes(q)) hits.push({type:'district',key:d.name,sub:'行政区 · '+wan(priceAt(d.series))});
+  for(const s of D.stations) if(s.name.includes(q)) hits.push({type:'station',key:s.name,sub:s.district+' · '+s.lines.map(l=>l.short).join('/')+' · '+wan(priceAt(s.series))});
+  for(const c of D.communities||[]) if(c.name.includes(q)) hits.push({type:'community',key:c.name,sub:c.district+' · 58小区榜 · '+wan(c.price)});
+  for(const c of D.anjukeCommunities||[]) if(c.name.includes(q)) hits.push({type:'anjukeCommunity',key:c.name,sub:c.district+' · '+c.board+' · '+c.n+'套 · '+wan(c.price)});
+  for(const p of D.newProjects||[]) if(p.name.includes(q)) hits.push({type:'project',key:p.name,sub:p.district+' · 新盘 · '+(p.price?wan(p.price):'待定')});
+  hits.sort((a,b)=>(b.key.startsWith(q)?1:0)-(a.key.startsWith(q)?1:0));
+  if(!hits.length){list.innerHTML='<li style="color:var(--ink-3);cursor:default">未找到匹配的地名</li>';}
+  else{
+    list.innerHTML=hits.slice(0,12).map((h,i)=>`<li data-i="${i}"><span>${h.key}</span><span class="sr-meta">${h.sub}</span></li>`).join('');
+    list.querySelectorAll('li[data-i]').forEach(li=>li.addEventListener('click',()=>{
+      const h=hits[+li.getAttribute('data-i')];
+      list.style.display='none';box.classList.remove('has-results');
+      selectItem({type:h.type,key:h.key},true);
+    }));
+  }
+  list.style.display='block';box.classList.add('has-results');
+}
+function initControls(){
+  document.getElementById('inp-map-search').addEventListener('input',e=>runSearch(e.target.value));
+  document.addEventListener('click',e=>{
+    if(!e.target.closest('#map-search-box')){document.getElementById('search-results').style.display='none';document.getElementById('map-search-box').classList.remove('has-results');}
+  });
+  const bindToggle=(id,key,fn)=>document.getElementById(id).addEventListener('click',()=>{
+    layers[key]=!layers[key];
+    document.getElementById(id).classList.toggle('is-active',layers[key]);
+    if(fn)fn();
+  });
+  bindToggle('act-heat','heat',refreshHeat);
+  bindToggle('act-subway','subway',()=>subwayLayer&&(layers.subway?subwayLayer.show():subwayLayer.hide()));
+  bindToggle('act-stations','stations',()=>stationLayer&&(layers.stations?stationLayer.show():stationLayer.hide()));
+  bindToggle('act-labels','labels',renderLabels);
+  bindToggle('act-low','lowOnly',()=>{
+    if(layers.lowOnly){layers.labels=true;document.getElementById('act-labels').classList.add('is-active');}
+    renderLabels();
+  });
+  document.getElementById('act-reset').addEventListener('click',()=>{
+    if(map)map.easeTo({center:new TMap.LatLng(40.01,116.40),zoom:10.35},{duration:700});
+    selected=null;boardRingLayer&&boardRingLayer.setGeometries([]);pinLayer&&pinLayer.setGeometries([]);renderPane();renderLabels();
+  });
+  document.getElementById('act-overview').addEventListener('click',()=>{
+    selectItem({type:'city',key:'北京'},false);
+    document.getElementById('workspace-body').classList.add('mobile-pane-open');
+  });
+  const pane=document.getElementById('act-toggle-pane');
+  pane.addEventListener('click',()=>{
+    const wb=document.getElementById('workspace-body');
+    if(window.innerWidth<=760){wb.classList.toggle('mobile-pane-open');}
+    else{
+      wb.classList.toggle('pane-collapsed');
+      pane.textContent=wb.classList.contains('pane-collapsed')?'⟨':'⟩';
+      setTimeout(renderLabels,260);
+    }
+  });
+  document.getElementById('focus-badge').addEventListener('click',()=>{
+    const tg=selected&&getTarget(selected);
+    if(tg&&map) map.easeTo({center:new TMap.LatLng(tg.lat,tg.lng),zoom:tg.zoom},{duration:520});
+  });
+  initDirectory();
+  updateStampUI();
+  document.getElementById('act-refresh').addEventListener('click',refreshData);
+  document.getElementById('um-close-btn').addEventListener('click',()=>document.getElementById('update-modal').style.display='none');
+  document.getElementById('update-modal').addEventListener('click',e=>{if(e.target.id==='update-modal')e.currentTarget.style.display='none';});
+  document.getElementById('um-retry-btn').addEventListener('click',refreshData);
+  document.getElementById('um-file-btn').addEventListener('click',()=>document.getElementById('um-file-input').click());
+  document.getElementById('um-file-input').addEventListener('change',e=>{
+    const f=e.target.files&&e.target.files[0]; if(!f) return;
+    const r=new FileReader();
+    r.onload=()=>{
+      try{ applyNewData(String(r.result)); document.getElementById('update-modal').style.display='none'; showToast('已导入新数据 · '+D.meta.generatedAt); }
+      catch(err){ showToast('数据格式有误：'+err.message); }
+    };
+    r.readAsText(f,'utf-8'); e.target.value='';
+  });
+}
+
+/* ---------- 小区与新盘名录抽屉 ---------- */
+let dirTab='community';
+function initDirectory(){
+  const drawer=document.getElementById('directory-drawer');
+  const sel=document.getElementById('dr-dist');
+  sel.innerHTML='<option value="">全部行政区</option>'+D.districts.map(d=>`<option value="${d.name}">${d.name}</option>`).join('');
+  document.getElementById('act-directory').addEventListener('click',()=>{
+    drawer.classList.add('is-open');renderDirectory();
+  });
+  document.getElementById('dr-close').addEventListener('click',()=>drawer.classList.remove('is-open'));
+  document.querySelectorAll('.dr-tab').forEach(btn=>btn.addEventListener('click',()=>{
+    dirTab=btn.getAttribute('data-tab');
+    document.querySelectorAll('.dr-tab').forEach(b=>b.classList.toggle('is-active',b===btn));
+    document.getElementById('dr-sort').style.display=dirTab==='newhouse'?'none':'';
+    renderDirectory();
+  }));
+  ['dr-q','dr-dist','dr-sort'].forEach(id=>{
+    document.getElementById(id).addEventListener('input',renderDirectory);
+    document.getElementById(id).addEventListener('change',renderDirectory);
+  });
+  document.getElementById('dr-body').addEventListener('click',e=>{
+    const go=e.target.closest('[data-go]');
+    if(!go) return;
+    const [t,k]=go.getAttribute('data-go').split(':');
+    drawer.classList.remove('is-open');
+    selectItem({type:t,key:k},true);
+  });
+}
+function renderDirectory(){
+  const body=document.getElementById('dr-body');
+  const q=document.getElementById('dr-q').value.trim();
+  const dist=document.getElementById('dr-dist').value;
+  const sort=document.getElementById('dr-sort').value;
+  if(dirTab==='newhouse'){
+    const entries=D.districts.filter(d=>d.newHouse&&(!dist||d.name===dist)&&(!q||d.name.includes(q)));
+    body.innerHTML=`<div class="dr-summary"><span>房天下研究院 · 2026年12月新房参考均价</span><span>${entries.length} 区</span></div>
+      ${entries.length?entries.map(d=>{
+        const nh=d.newHouse,diff=Math.round((nh[0]/d.dec-1)*100);
+        return `<div class="dr-nh-tile" data-go="district:${d.name}">
+          <div class="k">${d.name} <span style="color:var(--ink-3)">${nh[2]||''}</span></div><div class="v">${fmt(nh[0])} <small style="font-size:10px;font-weight:400">元/㎡</small></div>
+          <div class="c">环比 <span class="${nh[1]>=0?'delta-up':'delta-down'}">${nh[1]>=0?'+':''}${nh[1].toFixed(2)}%</span> · 较二手 ${diff>=0?'+':''}${diff}%</div>
+        </div>`;
+      }).join(''):'<div style="padding:24px;text-align:center;color:var(--ink-3);font-size:11.5px">暂无匹配数据</div>'}`;
+    return;
+  }
+  const source = dirTab==='anjuke'?(D.anjukeCommunities||[]):(dirTab==='community'?(D.communities||[]):(D.newProjects||[]));
+  const list=source.filter(x=>{
+    if(dist&&x.district!==dist) return false;
+    if(q&&!(x.name.includes(q)||(x.area||'').includes(q)||(x.board||'').includes(q)||(x.note||'').includes(q)||x.district.includes(q))) return false;
+    return true;
+  });
+  const priceOf=x=>x.price||0;
+  if(sort==='change'&&dirTab==='community') list.sort((a,b)=>b.change-a.change);
+  else if(sort==='count'&&dirTab==='anjuke') list.sort((a,b)=>b.n-a.n);
+  else list.sort((a,b)=>priceOf(b)-priceOf(a));
+  const goType = dirTab==='anjuke'?'anjukeCommunity':dirTab;
+  const itemHtml=(x)=>{
+    const meta=dirTab==='anjuke'
+      ? `${x.district} · ${x.board} · ${x.n}套在售${x.avgYear?' · '+x.avgYear+'年':''}`
+      : `${x.district}${x.area?' · '+x.area:''}${x.type?' · '+x.type:''}${x.note&&dirTab==='project'?' · '+x.note.slice(0,22):''}`;
+    const sub=dirTab==='community'
+      ? `<div class="dr-chg ${x.change>=0?'delta-up':'delta-down'}">${x.change>=0?'+':''}${x.change.toFixed(2)}%</div>`
+      : (dirTab==='anjuke'?`<div class="dr-chg" style="color:var(--ink-3)">${x.n} 套挂牌</div>`:'');
+    return `<div class="dr-item" data-go="${goType}:${x.name}" title="点击定位到地图">
+      <div><div class="dr-name">${x.name}<span class="dr-pin">⌖ 定位</span></div><div class="dr-meta">${meta}</div></div>
+      <div><div class="dr-price">${x.price?fmt(x.price):'待定'}</div>${sub}</div>
+    </div>`;
+  };
+  const title=dirTab==='anjuke'?'安居客在售小区库（按板块锚点定位）':(dirTab==='community'?'58同城小区挂牌榜':'房天下在售新盘（按地址推算定位）');
+  let html=`<div class="dr-summary"><span>${title} · ${D.meta.period}</span><span>${list.length} 条</span></div>`;
+  if(dirTab==='community'){
+    for(const [g,label] of Object.entries(GROUP_LABEL)){
+      const sub=list.filter(x=>x.group===g);
+      if(!sub.length) continue;
+      html+=`<div class="dr-group-title">${label} · ${sub.length}</div>`+sub.map(itemHtml).join('');
+    }
+  }else{
+    html+=list.slice(0,300).map(itemHtml).join('');
+    if(list.length>300) html+=`<div class="dr-summary" style="margin-top:8px"><span>仅显示前 300 条，可用筛选或搜索缩小范围</span></div>`;
+  }
+  body.innerHTML=html||'<div style="padding:24px;text-align:center;color:var(--ink-3);font-size:11.5px">暂无匹配数据</div>';
+}
+
+/* ---------- 实时更新与数据时间 ---------- */
+let toastTimer=null;
+function showToast(msg,ms=2800){
+  const el=document.getElementById('toast-msg');
+  el.textContent=msg;el.style.display='block';
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.style.display='none',ms);
+}
+function updateStampUI(){
+  document.getElementById('meta-period').textContent=D.meta.period||'2026年12月';
+  document.getElementById('data-stamp').textContent=D.meta.generatedAt||'—';
+  document.getElementById('meta-stations').textContent=D.meta.stations;
+  document.getElementById('um-period').textContent=D.meta.period||'—';
+  document.getElementById('um-stamp').textContent=D.meta.generatedAt||'—';
+  document.getElementById('um-count').textContent=fmt(D.meta.listings)+' 套 · '+D.meta.stations+' 站 · '+((D.meta.anjukeCommunities||0)+(D.meta.communities||0))+' 小区 · '+(D.meta.newProjects||0)+' 新盘';
+}
+function openUpdateModal(){
+  updateStampUI();
+  document.getElementById('update-modal').style.display='flex';
+}
+function parseAtlasData(txt){
+  let s=txt.trim();
+  if(s.startsWith('window.ATLAS_DATA')){
+    const i=s.indexOf('=');
+    s=s.slice(i+1).trim().replace(/;\s*$/,'');
+  }
+  const obj=JSON.parse(s);
+  if(!obj||!obj.meta||!obj.meta.months||!obj.boards||!obj.districts||!obj.stations||!obj.subway)
+    throw new Error('缺少必要字段');
+  return obj;
+}
+function applyNewData(txt){
+  const next=parseAtlasData(txt);
+  D=next;window.ATLAS_DATA=D;
+  rebuildIndexes();
+  monthIdx=Math.min(N-1,Math.max(0,monthIdx));
+  selected=null;hovered=null;hoveredType=null;
+  document.getElementById('label-layer').innerHTML='';labelEls.clear();
+  if(map){
+    // 更新地铁线路与站点图层
+    const styles={},geos=[];
+    for(const l of D.subway.lines){
+      styles[l.name]=new TMap.PolylineStyle({color:l.color,width:4,borderWidth:1.2,borderColor:'rgba(255,252,246,0.95)',lineCap:'round'});
+      geos.push({id:'ln_'+l.name,styleId:l.name,paths:l.stations.map(s=>new TMap.LatLng(D.subway.stations[s][1],D.subway.stations[s][0]))});
+    }
+    try{subwayLayer.setStyles(styles);subwayLayer.setGeometries(geos);}catch(e){}
+    const hubs=new Set(Object.keys(LINE_COLOR_SHORT).length?[]:[]);
+    const hubSet=new Set();
+    for(const s of D.stations) if(s.isHub) hubSet.add(s.name);
+    try{
+      stationLayer.setGeometries(Object.entries(D.subway.stations).map(([name,pos])=>({
+        id:'st_'+name,styleId:hubSet.has(name)?'hub':'normal',
+        position:new TMap.LatLng(pos[1],pos[0]),properties:{name,lines:s_name_lines(name)}
+      })));
+    }catch(e){}
+    boardRingLayer&&boardRingLayer.setGeometries([]);
+    pinLayer&&pinLayer.setGeometries([]);
+  }
+  function s_name_lines(n){const s=stationByName[n];return s?s.lines.map(x=>x.short):[];}
+  updateStampUI();
+  setMonth(monthIdx);
+  selectItem({type:'city',key:'北京'},false);
+  refreshHeat();renderLabels();
+}
+function fetchWithTimeout(url,ms=45000){
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),ms);
+  return fetch(url,{cache:'no-store',signal:ctrl.signal}).finally(()=>clearTimeout(timer));
+}
+function loadLocalSnapshot(){
+  return fetchWithTimeout('beijing_atlas_data.js?t='+Date.now(),12000)
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+    .then(txt=>{applyNewData(txt);return true;});
+}
+function refreshData(){
+  const btn=document.getElementById('act-refresh');
+  if(btn.classList.contains('is-loading')) return;
+  btn.classList.add('is-loading');
+  const done=()=>btn.classList.remove('is-loading');
+  showToast('正在抓取各区最新房价数据…',18000);
+  fetchWithTimeout('http://127.0.0.1:8765/api/update?t='+Date.now(),60000)
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(res=>{
+      if(!res.ok){
+        return loadLocalSnapshot()
+          .then(()=>{done();showToast((res.message||'数据源暂不可达')+'，已重载本地快照 · '+D.meta.generatedAt,3800);});
+      }
+      return loadLocalSnapshot().then(()=>{
+        showToast('已更新 '+res.updated+'/'+res.total+' 区实时数据（'+res.source+'）· '+D.meta.generatedAt,3600);
+      });
+    })
+    .catch(()=>{
+      // 本地更新服务未启动时，退回同目录热加载最新数据文件
+      loadLocalSnapshot()
+        .then(()=>showToast('已重新加载本地数据快照 · '+D.meta.generatedAt,3200))
+        .catch(()=>{done();openUpdateModal();});
+    })
+    .finally(done);
+}
+
+function boot(){
+  initTimeline();initControls();
+  renderPane();
+  if(typeof TMap==='undefined'){
+    document.getElementById('map').innerHTML='<div style="padding:40px;font-family:serif;color:#5d554c">地图服务加载中，请稍候…</div>';
+    setTimeout(boot,400);
+    return;
+  }
+  initMap();
+  const q=new URLSearchParams(location.search);
+  const m=q.get('month');
+  if(m&&M.includes(m)) setMonth(M.indexOf(m)); else setMonth(N-1);
+  const zv=parseFloat(q.get('zoom'));
+  if(!isNaN(zv)&&zv>=8&&zv<=18) map.setZoom(zv);
+  const b=q.get('board'),d=q.get('district'),st=q.get('station'),cm=q.get('community'),aj=q.get('anjuke'),pj=q.get('project');
+  try{
+    if(b&&boardById[b]) selectItem({type:'board',key:b},true);
+    else if(d&&districtByName[d]) selectItem({type:'district',key:d},true);
+    else if(st&&stationByName[st]) selectItem({type:'station',key:st},true);
+    else if(cm&&commByName[cm]) selectItem({type:'community',key:cm},true);
+    else if(aj&&anjukeByName[aj]) selectItem({type:'anjukeCommunity',key:aj},true);
+    else if(pj&&projByName[pj]) selectItem({type:'project',key:pj},true);
+    const dir=q.get('dir');
+    if(dir&&['community','anjuke','project','newhouse'].includes(dir)){
+      dirTab=dir;
+      document.querySelectorAll('.dr-tab').forEach(btn=>btn.classList.toggle('is-active',btn.getAttribute('data-tab')===dir));
+      document.getElementById('directory-drawer').classList.add('is-open');
+      renderDirectory();
+    }
+  }catch(err){showToast('页面加载异常：'+err.message,6000);}
+}
+boot();
+})();
+</script>
+</body>
+</html>
