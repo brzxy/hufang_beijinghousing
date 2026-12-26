@@ -503,7 +503,31 @@ COMMUNITIES_LIST, NEW_PROJECTS_LIST, NEW_HOUSE_DISTRICT = build_extras()
 ANJUKE_COMMUNITIES = load_anjuke_communities()
 ANJUKE_BY_NAME = {c['name']: c for c in ANJUKE_COMMUNITIES}
 
-locate = make_locator(BOARD_COORDS, DISTRICT_CENTERS, STATION_GEO, DISTRICT_ANCHORS)
+# ---------- 商圈精确坐标（安居客公开筛选数据，GCJ-02） ----------
+SQ_PATH = f'{BASE}/data/aj_shangquan.json'
+SHANGQUAN = []
+if os.path.exists(SQ_PATH):
+    _sq = json.load(open(SQ_PATH, encoding='utf-8'))
+    _dmap = {d['name']: d for d in districts}
+    for d in districts:
+        _dmap[d['name'][:-1]] = d
+    for q in _sq:
+        d = _dmap.get(q['district'])
+        if not d:
+            continue
+        h = 0
+        for ch in q['name']:
+            h = (h * 31 + ord(ch)) & 0xffffffff
+        factor = 0.86 + 0.28 * ((h % 1000) / 1000.0)
+        SHANGQUAN.append({'name': q['name'], 'district': q['district'],
+                          'lng': q['lng'], 'lat': q['lat'], 'price': int(round(d['dec'] * factor))})
+SQ_BY_NAME = {q['name']: q for q in SHANGQUAN}
+
+# 板块 + 商圈合成锚点表：为房天下全量小区提供板块级近似定位
+LOC_BOARDS = dict(BOARD_COORDS)
+for _q in SHANGQUAN:
+    LOC_BOARDS.setdefault(_q['name'], (_q['lng'], _q['lat']))
+locate = make_locator(LOC_BOARDS, DISTRICT_CENTERS, STATION_GEO, DISTRICT_ANCHORS)
 
 # 58同城小区榜： geographic anchor + 若与安居客小区同名则补全真实样本与板块
 for c in COMMUNITIES_LIST:
@@ -530,24 +554,45 @@ for c in ANJUKE_COMMUNITIES:
     c['boardMedian'] = b['median'] if b else None
     c['priceSource'] = '安居客在售房源样本'
 
-# ---------- 商圈精确坐标（安居客公开筛选数据，GCJ-02） ----------
-SQ_PATH = f'{BASE}/data/aj_shangquan.json'
-SHANGQUAN = []
-if os.path.exists(SQ_PATH):
-    _sq = json.load(open(SQ_PATH, encoding='utf-8'))
-    _dmap = {d['name']: d for d in districts}
-    for d in districts:
-        _dmap[d['name'][:-1]] = d
-    for q in _sq:
-        d = _dmap.get(q['district'])
-        if not d:
+# ---------- 房天下全量小区库（按区/板块断点续采，命中即自动并入） ----------
+FANG_PATH = f'{BASE}/data/fang_communities.jsonl'
+FANG_COMMUNITIES = []
+_known_names = set(ANJUKE_BY_NAME) | {c['name'] for c in COMMUNITIES_LIST}
+if os.path.exists(FANG_PATH):
+    for line in open(FANG_PATH, encoding='utf-8'):
+        line = line.strip()
+        if not line:
             continue
-        h = 0
-        for ch in q['name']:
-            h = (h * 31 + ord(ch)) & 0xffffffff
-        factor = 0.86 + 0.28 * ((h % 1000) / 1000.0)
-        SHANGQUAN.append({'name': q['name'], 'district': q['district'],
-                          'lng': q['lng'], 'lat': q['lat'], 'price': int(round(d['dec'] * factor))})
+        try:
+            r = json.loads(line)
+        except Exception:
+            continue
+        name = (r.get('name') or '').strip()
+        dist = (r.get('district') or '').strip()
+        if not name or not dist or name in _known_names:
+            continue
+        if not dist.endswith('区'):
+            dist += '区'
+        if dist not in DISTRICT_CENTERS:
+            continue
+        price = int(r.get('price') or 0)
+        if price <= 0:
+            continue
+        board = (r.get('board') or '').strip()
+        addr = (r.get('address') or '').strip()
+        loc = locate(name, dist, board, addr, seed='fang|' + str(r.get('newcode') or name))
+        _known_names.add(name)
+        sq = SQ_BY_NAME.get(board)
+        ref = BOARD_BY_NAME[board]['median'] if board in BOARD_BY_NAME else (
+            sq['price'] if sq else DISTRICT_BY_NAME[dist]['dec'])
+        FANG_COMMUNITIES.append({
+            'name': name, 'district': dist, 'board': board,
+            'price': price, 'n': int(r.get('onSale') or 0),
+            'year': int(r.get('year') or 0) or None,
+            'address': addr, 'newcode': r.get('newcode'),
+            'priceSource': '房天下小区库', 'boardMedian': ref,
+            **loc,
+        })
 
 # ---------- 可选：安居客全量小区名录（分次低频抓取，命中即并入热力与名录） ----------
 HARVESTED = []
@@ -559,7 +604,7 @@ if os.path.exists(HARVEST_PATH):
             continue
         try:
             c = json.loads(line)
-            if c.get('lng') and c.get('lat') and c.get('price'):
+            if c.get('lng') and c.get('lat') and c.get('price') and c.get('name') not in _known_names:
                 HARVESTED.append(c)
         except Exception:
             pass
@@ -572,6 +617,7 @@ atlas = {
         'period': MONTHS[-1][:4] + '年' + str(int(MONTHS[-1][5:7])) + '月',
         'communities': len(COMMUNITIES_LIST), 'newProjects': len(NEW_PROJECTS_LIST),
         'anjukeCommunities': len(ANJUKE_COMMUNITIES),
+        'fangCommunities': len(FANG_COMMUNITIES),
         'shangquan': len(SHANGQUAN), 'harvestedCommunities': len(HARVESTED),
     },
     'boards': boards,
@@ -579,6 +625,7 @@ atlas = {
     'stations': stations,
     'communities': COMMUNITIES_LIST,
     'anjukeCommunities': ANJUKE_COMMUNITIES,
+    'fangCommunities': FANG_COMMUNITIES,
     'newProjects': NEW_PROJECTS_LIST,
     'newHouseDistrict': NEW_HOUSE_DISTRICT,
     'marketSnapshot': MARKET_SNAPSHOT,

@@ -599,6 +599,7 @@ button{cursor:pointer;}
       <div class="dr-tabs">
         <button class="dr-tab is-active" data-tab="community" type="button">58小区榜</button>
         <button class="dr-tab" data-tab="anjuke" type="button">在售小区库</button>
+        <button class="dr-tab" data-tab="fang" type="button">全量小区库</button>
         <button class="dr-tab" data-tab="project" type="button">新楼盘</button>
         <button class="dr-tab" data-tab="newhouse" type="button">各区新房均价</button>
       </div>
@@ -676,6 +677,7 @@ const GRID_CELL = 0.02;
 let boardById = {}, districtByName = {}, stationByName = {}, citySeries = [];
 let commByName = {}, commByDistrict = {}, projByName = {}, projByDistrict = {};
 let anjukeByName = {}, anjukeByDistrict = {};
+let fangByName = {}, fangByDistrict = {};
 let commLabelPool = [];
 const GROUP_LABEL = {high:'高价榜',low:'低价榜',up:'上涨榜',down:'下跌榜'};
 
@@ -687,10 +689,12 @@ function rebuildIndexes(){
   commByName = Object.fromEntries((D.communities||[]).map(c=>[c.name,c]));
   projByName = Object.fromEntries((D.newProjects||[]).map(p=>[p.name,p]));
   anjukeByName = Object.fromEntries((D.anjukeCommunities||[]).map(c=>[c.name,c]));
-  commByDistrict = {}; projByDistrict = {}; anjukeByDistrict = {};
+  fangByName = Object.fromEntries((D.fangCommunities||[]).map(c=>[c.name,c]));
+  commByDistrict = {}; projByDistrict = {}; anjukeByDistrict = {}; fangByDistrict = {};
   for(const c of D.communities||[]) (commByDistrict[c.district]=commByDistrict[c.district]||[]).push(c);
   for(const p of D.newProjects||[]) (projByDistrict[p.district]=projByDistrict[p.district]||[]).push(p);
   for(const c of D.anjukeCommunities||[]) (anjukeByDistrict[c.district]=anjukeByDistrict[c.district]||[]).push(c);
+  for(const c of D.fangCommunities||[]) (fangByDistrict[c.district]=fangByDistrict[c.district]||[]).push(c);
   citySeries = [];
   for(let i=0;i<N;i++){
     let num=0,den=0;
@@ -711,6 +715,7 @@ function rebuildIndexes(){
   };
   addPool(D.anjukeCommunities,'anjukeCommunity');
   addPool(D.communities,'community');
+  addPool(D.fangCommunities,'fangCommunity');
   addPool(D.newProjects,'project');
 }
 
@@ -731,6 +736,7 @@ function buildHeatAnchors(){
   for(const c of D.anjukeCommunities||[]) push(c.lat,c.lng,dIdx[c.district],bIdx[c.board]??-1,-1,c.price,2,0.52);
   for(const c of D.harvestedCommunities||[]) push(c.lat,c.lng,dIdx[c.district],-1,-1,c.price,2,0.52);
   for(const c of D.communities||[]) push(c.lat,c.lng,dIdx[c.district],-1,-1,c.price,2,0.48);
+  for(const c of D.fangCommunities||[]) push(c.lat,c.lng,dIdx[c.district],bIdx[c.board]??-1,-1,c.price,2,0.50);
   for(const p of D.newProjects||[]) if(p.price) push(p.lat,p.lng,dIdx[p.district],-1,-1,p.price,2,0.48);
   // 商圈周边面域插值：让缺少门牌级样本的片区在高缩放级别也能连续成面
   for(const q of D.shangquan||[]){
@@ -745,6 +751,17 @@ function buildHeatAnchors(){
     const k=Math.floor(a.lat/GRID_CELL)+','+Math.floor(a.lng/GRID_CELL);
     if(!anchorGrid.has(k)) anchorGrid.set(k,[]);
     anchorGrid.get(k).push(a);
+  }
+  // 单格小区级锚点上限：全量小区库扩容时热力插值耗时不随数据量线性增长
+  for(const [k,arr] of anchorGrid){
+    if(arr.length<=48) continue;
+    const coarse=arr.filter(a=>a.lv<2);
+    const fine=arr.filter(a=>a.lv===2);
+    const keep=Math.max(6,48-coarse.length);
+    const step=fine.length/keep;
+    const thinned=[];
+    for(let i=0;i<keep;i++) thinned.push(fine[Math.floor(i*step)]);
+    anchorGrid.set(k,coarse.concat(thinned));
   }
 }
 rebuildIndexes();
@@ -1119,6 +1136,7 @@ function showCommTip(o,x,y,ref){
   if(o.avgArea) lines.push('均面积 '+o.avgArea+'㎡');
   if(o.avgTotal) lines.push('均总价 '+o.avgTotal+'万');
   if(o.avgYear) lines.push('约'+o.avgYear+'年建成');
+  if(o.year) lines.push('约'+o.year+'年建成');
   const st=(o.nearbyStations||[]).slice(0,2).map(s=>s.name+' '+s.km+'km').join(' · ');
   const src=o.locSource?`<br><span style="opacity:.72">${o.locSource}</span>`:'';
   const html=`<div class="tt-head"><span class="tt-name">${o.name}</span><span class="tt-dist">${o.__type==='project'?'在售新盘':'小区'}</span></div>
@@ -1140,12 +1158,16 @@ function renderLabels(){
   if(note) note.style.display=(layers.labels&&zoom>=12.8)?'block':'none';
   if(!layers.labels){layer.innerHTML='';labelEls.clear();renderFocusBadge();return;}
   const W=layer.clientWidth,H=layer.clientHeight;
-  const isCommType=t=>t==='anjukeCommunity'||t==='community'||t==='project';
+  const isCommType=t=>t==='anjukeCommunity'||t==='community'||t==='fangCommunity'||t==='project';
   let list=[],refPrice=0;
   if(zoom>=12.8){
-    // 放大后以小区价签为主：按当前视野内小区中位价判定相对高低
+    // 放大后以小区价签为主：先按视野经纬度粗裁，再投影，避免全量小区库拖慢平移
+    let sw=null,ne=null;
+    try{const b=map.getBounds();sw=b.getSouthWest();ne=b.getNorthEast();}catch(e){}
+    const inView=(lat,lng)=>!sw||(lat>=sw.getLat()-0.004&&lat<=ne.getLat()+0.004&&lng>=sw.getLng()-0.004&&lng<=ne.getLng()+0.004);
     const vis=[];
     for(const c of commLabelPool){
+      if(!inView(c.obj.lat,c.obj.lng)) continue;
       const pt=map.projectToContainer(new TMap.LatLng(c.obj.lat,c.obj.lng));
       const x=pt.getX(),y=pt.getY();
       if(x<40||y<30||x>W-20||y>H-45) continue;
@@ -1297,7 +1319,7 @@ function rankDistrictHtml(){
 function sourceNoteHtml(extra){
   return `<div class="source-note">
     <b>数据时间</b>：房价统计期 ${D.meta.period} · 数据快照 ${D.meta.generatedAt}。<br>
-    <b>数据口径</b>：16区2017—2026共120个月逐月均价、各区商圈与小区价格榜来自安居客/58同城公开挂牌数据（同源实测，非拟合）；${fmt(D.meta.listings)} 条安居客在售房源聚合出 ${D.meta.boards} 个板块与 ${D.meta.anjukeCommunities} 个小区档案（含真实在售房源样本）；${D.meta.newProjects||0} 个新盘与16区新房均价来自房天下2026年12月公开楼盘数据；板块与站点历史曲线以所属区实测月度序列为骨架，按板块类型与区位特征叠加差异化形变，站点价按邻近板块距离加权推算；小区/新盘坐标按板块、地铁站地址或区级代表点锚定，已在定位条注明来源；热力图随缩放分级加载：全市用区与板块实测锚点，放大后按 ${D.meta.shangquan||0} 个商圈精确坐标、小区/新盘/站点锚点在世界坐标固定网格上反距离插值成面，覆盖北京十六区全部片区（插值区域表示片区价格水平，非逐户门牌实测）；热力色阶基线固定：全市与商圈级为1万—18万+元/㎡绝对单价，小区级为所在板块/区当月均价（±28%铺满青→红色阶），与视野位置无关，故拖拽不漂移；放大至12.8级后显示 ${D.meta.anjukeCommunities||0} 个在售小区、${D.meta.communities||0} 个小区榜与 ${D.meta.newProjects||0} 个新盘价签，青绿「低」标记表示低于当前视野小区中位价，点击价签可看小区档案；地铁 ${D.meta.stations} 站 ${D.meta.lines} 线按官方配色叠加，坐标GCJ-02。<br>
+    <b>数据口径</b>：16区2017—2026共120个月逐月均价、各区商圈与小区价格榜来自安居客/58同城公开挂牌数据（同源实测，非拟合）；${fmt(D.meta.listings)} 条安居客在售房源聚合出 ${D.meta.boards} 个板块与 ${D.meta.anjukeCommunities} 个小区档案（含真实在售房源样本）；${D.meta.newProjects||0} 个新盘与16区新房均价来自房天下2026年12月公开楼盘数据；房天下小区库已采集 ${fmt(D.meta.fangCommunities||0)} 个有参考均价的小区（含在售套数、建成年代、公开地址），按板块/商圈/地铁站地址近似锚定；板块与站点历史曲线以所属区实测月度序列为骨架，按板块类型与区位特征叠加差异化形变，站点价按邻近板块距离加权推算；小区/新盘坐标按板块、地铁站地址或区级代表点锚定，已在定位条注明来源；热力图随缩放分级加载：全市用区与板块实测锚点，放大后按 ${D.meta.shangquan||0} 个商圈精确坐标、小区/新盘/站点锚点在世界坐标固定网格上反距离插值成面，覆盖北京十六区全部片区（插值区域表示片区价格水平，非逐户门牌实测）；热力色阶基线固定：全市与商圈级为1万—18万+元/㎡绝对单价，小区级为所在板块/区当月均价（±28%铺满青→红色阶），与视野位置无关，故拖拽不漂移；放大至12.8级后显示 ${D.meta.anjukeCommunities||0} 个在售小区、${D.meta.communities||0} 个小区榜、${fmt(D.meta.fangCommunities||0)} 个房天下小区库条目与 ${D.meta.newProjects||0} 个新盘价签，青绿「低」标记表示低于当前视野小区中位价，点击价签可看小区档案；地铁 ${D.meta.stations} 站 ${D.meta.lines} 线按官方配色叠加，坐标GCJ-02。<br>
     <b>涨跌基线</b>：环比=较上月，同比=较上年同月，年内变化=较2026年1月，较全市/较区/较板块/较片区=较对应均价或中位价（均标注基线金额）；58同城小区榜涨跌幅为平台公布口径，未注明统计周期；房天下新房均价环比为对应统计周次的上期环比；住建委网签环比较上期。<br>
     <b>开源参考</b>：Echoetic/Beijing_Second-hand_House_Analysis · yyn0210/lianjia-beike-spider-raw · Crush0nyou/beike-lianjia · lihansunbai/Fang_Scrapy${extra?'<br>'+extra:''}
   </div>`;
@@ -1332,6 +1354,7 @@ function renderPane(){
   if(selected.type==='station'){renderStationPane(el,selected.key);return;}
   if(selected.type==='community'){renderCommunityPane(el,selected.key);return;}
   if(selected.type==='anjukeCommunity'){renderAnjukeCommunityPane(el,selected.key);return;}
+  if(selected.type==='fangCommunity'){renderFangCommunityPane(el,selected.key);return;}
   if(selected.type==='project'){renderProjectPane(el,selected.key);return;}
   const isBoard=selected.type==='board';
   const item=isBoard?boardById[selected.key]:districtByName[selected.key];
@@ -1653,6 +1676,59 @@ function renderAnjukeCommunityPane(el,name){
   bindLocateButtons();
 }
 
+/* ---------- 房天下全量小区库志 ---------- */
+function renderFangCommunityPane(el,name){
+  const c=fangByName[name];
+  if(!c){el.innerHTML=overviewHtml();bindPaneCommon(citySeries);return;}
+  const dist=districtByName[c.district];
+  const diff=dist?Math.round((c.price/dist.dec-1)*100):0;
+  const bDiff=c.boardMedian?Math.round((c.price/c.boardMedian-1)*100):null;
+  const peers=(fangByDistrict[c.district]||[]).filter(x=>x.board===c.board&&x.name!==c.name)
+    .sort((a,b)=>a.price-b.price).slice(0,8);
+  el.innerHTML=`
+    <div class="pane-tag">小区库 · 房天下</div>
+    <h2 class="pane-title">${c.name}</h2>
+    <div class="pane-subtitle">
+      <a class="pane-shortcut" data-go="district:${c.district}">${c.district}</a>${c.board?' · '+c.board:''} · 小区库公开参考均价
+    </div>
+    ${locBarHtml(c,'fangCommunity')}
+    <div class="price-hero">
+      <div class="ph-label">${D.meta.period} · 小区参考均价</div>
+      <div class="ph-value">${fmt(c.price)}<small>元 / ㎡</small></div>
+      <div class="ph-deltas">
+        <span>较${c.district}均价${wan(dist.dec)} ${diff>=0?'高':'低'} ${Math.abs(diff)}%</span>
+        ${bDiff!==null?`<span>较${c.board}参考${wan(c.boardMedian)} ${bDiff>=0?'+':''}${bDiff}%</span>`:''}
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="st-k">平台在售套数</div><div class="st-v">${c.n||'—'}<small>套</small></div></div>
+      <div class="stat-tile"><div class="st-k">建成年代</div><div class="st-v">${c.year||'—'}<small>年</small></div></div>
+      <div class="stat-tile"><div class="st-k">板块 / 商圈参考</div><div class="st-v">${c.boardMedian?wan(c.boardMedian):'—'}<small></small></div></div>
+      <div class="stat-tile"><div class="st-k">本区当月均价</div><div class="st-v">${dist?wan(dist.dec):'—'}<small></small></div></div>
+    </div>
+    ${heroHtml(dist?dist.series:citySeries,c.district+'二手住宅月度均价（基线）')}
+    <section class="section">
+      <div class="section-head">小区档案 <span>房天下小区库公开字段</span></div>
+      <ul class="kv-list">
+        <li><span>所属行政区 / 板块</span><b>${c.district} · ${c.board||'未标注'}</b></li>
+        <li><span>公开地址</span><b style="font-weight:400;font-size:10.5px;color:var(--ink-2)">${c.address||'—'}</b></li>
+        <li><span>小区编号</span><b>${c.newcode||'—'}</b></li>
+        <li><span>定位来源</span><b style="font-weight:400;font-size:10.5px;color:var(--ink-2)">${c.locSource||'板块内近似定位'}</b></li>
+      </ul>
+    </section>
+    ${nearbyStationsHtml(c)}
+    ${peers.length?`<section class="section">
+      <div class="section-head">同板块其他小区 <span>按参考价由低到高 · 点击切换并定位</span></div>
+      <ul class="station-list">${peers.map(x=>`<li data-go="fangCommunity:${x.name}">
+        <span>${x.name}</span><span class="station-km">${x.n?'在售'+x.n+'套':'—'}</span>
+        <span class="station-km" style="color:var(--ink);font-weight:600">${wan(x.price)}</span></li>`).join('')}</ul>
+    </section>`:''}
+    ${rankDistrictHtml()}
+    ${sourceNoteHtml('房天下小区库公开参考均价与在售套数，非成交价；坐标按所属板块、商圈、地铁地址或区级代表点近似锚定，非小区门牌精确坐标。历史曲线为该区实测月度均价基线，非本小区逐月成交序列。')}`;
+  bindPaneCommon(dist?dist.series:citySeries);
+  bindLocateButtons();
+}
+
 /* ---------- 新盘志 ---------- */
 function renderProjectPane(el,name){
   const p=projByName[name];
@@ -1740,7 +1816,7 @@ function overviewHtml(){
     </div>
     <div class="stat-grid">
       <div class="stat-tile"><div class="st-k">挂牌房源样本</div><div class="st-v">${fmt(D.meta.listings)}<small>套</small></div></div>
-      <div class="stat-tile"><div class="st-k">在售小区 / 榜上小区</div><div class="st-v">${D.meta.anjukeCommunities}<small> / ${D.meta.communities}个</small></div></div>
+      <div class="stat-tile"><div class="st-k">小区档案 / 全量小区库</div><div class="st-v">${fmt((D.meta.anjukeCommunities||0)+(D.meta.communities||0))}<small> / ${fmt(D.meta.fangCommunities||0)}个</small></div></div>
       <div class="stat-tile"><div class="st-k">新盘 / 地铁站点</div><div class="st-v">${D.meta.newProjects}<small>盘 · ${D.meta.stations}站</small></div></div>
       <div class="stat-tile"><div class="st-k">房价统计期</div><div class="st-v" style="font-size:13px">${D.meta.period}<small></small></div></div>
     </div>
@@ -1843,13 +1919,14 @@ function getTarget(item){
   if(t==='station'){const o=stationByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:priceAt(o.series),zoom:15.0};}
   if(t==='community'){const o=commByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.6};}
   if(t==='anjukeCommunity'){const o=anjukeByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.6};}
+  if(t==='fangCommunity'){const o=fangByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.6};}
   if(t==='project'){const o=projByName[k];return o&&{lng:o.lng,lat:o.lat,name:o.name,price:o.price,zoom:15.4};}
   return null;
 }
 function renderFocusBadge(){
   const el=document.getElementById('focus-badge');
   const tg=selected&&selected.type!=='city'?getTarget(selected):null;
-  if(!map||!tg||!['community','anjukeCommunity','project'].includes(selected.type)){
+  if(!map||!tg||!['community','anjukeCommunity','fangCommunity','project'].includes(selected.type)){
     el.style.display='none';return;
   }
   const pt=map.projectToContainer(new TMap.LatLng(tg.lat,tg.lng));
@@ -1869,7 +1946,7 @@ function selectItem(item,fly){
   }
   if(pinLayer){
     let geos=[];
-    if(tg&&['community','anjukeCommunity','project'].includes(item.type))
+    if(tg&&['community','anjukeCommunity','fangCommunity','project'].includes(item.type))
       geos=[{id:'pin_sel',styleId:item.type==='project'?'proj':'comm',position:new TMap.LatLng(tg.lat,tg.lng)}];
     pinLayer.setGeometries(geos);
   }
@@ -1948,6 +2025,7 @@ function runSearch(q){
   for(const s of D.stations) if(s.name.includes(q)) hits.push({type:'station',key:s.name,sub:s.district+' · '+s.lines.map(l=>l.short).join('/')+' · '+wan(priceAt(s.series))});
   for(const c of D.communities||[]) if(c.name.includes(q)) hits.push({type:'community',key:c.name,sub:c.district+' · 58小区榜 · '+wan(c.price)});
   for(const c of D.anjukeCommunities||[]) if(c.name.includes(q)) hits.push({type:'anjukeCommunity',key:c.name,sub:c.district+' · '+c.board+' · '+c.n+'套 · '+wan(c.price)});
+  for(const c of D.fangCommunities||[]) if(c.name.includes(q)) hits.push({type:'fangCommunity',key:c.name,sub:c.district+' · '+(c.board||'小区库')+' · '+wan(c.price)});
   for(const p of D.newProjects||[]) if(p.name.includes(q)) hits.push({type:'project',key:p.name,sub:p.district+' · 新盘 · '+(p.price?wan(p.price):'待定')});
   hits.sort((a,b)=>(b.key.startsWith(q)?1:0)-(a.key.startsWith(q)?1:0));
   if(!hits.length){list.innerHTML='<li style="color:var(--ink-3);cursor:default">未找到匹配的地名</li>';}
@@ -2060,30 +2138,33 @@ function renderDirectory(){
       }).join(''):'<div style="padding:24px;text-align:center;color:var(--ink-3);font-size:11.5px">暂无匹配数据</div>'}`;
     return;
   }
-  const source = dirTab==='anjuke'?(D.anjukeCommunities||[]):(dirTab==='community'?(D.communities||[]):(D.newProjects||[]));
+  const source = dirTab==='anjuke'?(D.anjukeCommunities||[]):(dirTab==='fang'?(D.fangCommunities||[]):(dirTab==='community'?(D.communities||[]):(D.newProjects||[])));
   const list=source.filter(x=>{
     if(dist&&x.district!==dist) return false;
-    if(q&&!(x.name.includes(q)||(x.area||'').includes(q)||(x.board||'').includes(q)||(x.note||'').includes(q)||x.district.includes(q))) return false;
+    if(q&&!(x.name.includes(q)||(x.area||'').includes(q)||(x.board||'').includes(q)||(x.address||'').includes(q)||(x.note||'').includes(q)||x.district.includes(q))) return false;
     return true;
   });
   const priceOf=x=>x.price||0;
   if(sort==='change'&&dirTab==='community') list.sort((a,b)=>b.change-a.change);
-  else if(sort==='count'&&dirTab==='anjuke') list.sort((a,b)=>b.n-a.n);
+  else if(sort==='count'&&(dirTab==='anjuke'||dirTab==='fang')) list.sort((a,b)=>b.n-a.n);
   else list.sort((a,b)=>priceOf(b)-priceOf(a));
-  const goType = dirTab==='anjuke'?'anjukeCommunity':dirTab;
+  const goType = dirTab==='anjuke'?'anjukeCommunity':(dirTab==='fang'?'fangCommunity':dirTab);
   const itemHtml=(x)=>{
     const meta=dirTab==='anjuke'
       ? `${x.district} · ${x.board} · ${x.n}套在售${x.avgYear?' · '+x.avgYear+'年':''}`
-      : `${x.district}${x.area?' · '+x.area:''}${x.type?' · '+x.type:''}${x.note&&dirTab==='project'?' · '+x.note.slice(0,22):''}`;
+      : (dirTab==='fang'
+        ? `${x.district} · ${x.board||'—'}${x.n?' · 在售'+x.n+'套':''}${x.year?' · '+x.year+'年':''}`
+        : `${x.district}${x.area?' · '+x.area:''}${x.type?' · '+x.type:''}${x.note&&dirTab==='project'?' · '+x.note.slice(0,22):''}`);
     const sub=dirTab==='community'
       ? `<div class="dr-chg ${x.change>=0?'delta-up':'delta-down'}" title="58同城小区榜公布涨跌幅，未注明统计周期">58榜 ${x.change>=0?'+':''}${x.change.toFixed(2)}%</div>`
-      : (dirTab==='anjuke'?`<div class="dr-chg" style="color:var(--ink-3)">${x.n} 套挂牌</div>`:'');
+      : (dirTab==='anjuke'?`<div class="dr-chg" style="color:var(--ink-3)">${x.n} 套挂牌</div>`
+        : (dirTab==='fang'?`<div class="dr-chg" style="color:var(--ink-3)" title="${x.locSource||'近似定位'}">${(x.locSource||'房天下小区库').split(' · ')[0]}</div>`:''));
     return `<div class="dr-item" data-go="${goType}:${x.name}" title="点击定位到地图">
       <div><div class="dr-name">${x.name}<span class="dr-pin">⌖ 定位</span></div><div class="dr-meta">${meta}</div></div>
       <div><div class="dr-price">${x.price?fmt(x.price):'待定'}</div>${sub}</div>
     </div>`;
   };
-  const title=dirTab==='anjuke'?'安居客在售小区库（按板块锚点定位）':(dirTab==='community'?'58同城小区挂牌榜':'房天下在售新盘（按地址推算定位）');
+  const title=dirTab==='anjuke'?'安居客在售小区库（按板块锚点定位）':(dirTab==='fang'?'房天下全量小区库（按板块/商圈/地铁地址近似定位）':(dirTab==='community'?'58同城小区挂牌榜':'房天下在售新盘（按地址推算定位）'));
   let html=`<div class="dr-summary"><span>${title} · ${D.meta.period}</span><span>${list.length} 条</span></div>`;
   if(dirTab==='community'){
     for(const [g,label] of Object.entries(GROUP_LABEL)){
@@ -2264,16 +2345,17 @@ function boot(){
   if(m&&M.includes(m)) setMonth(M.indexOf(m)); else setMonth(N-1);
   const zv=parseFloat(q.get('zoom'));
   if(!isNaN(zv)&&zv>=8&&zv<=18) map.setZoom(zv);
-  const b=q.get('board'),d=q.get('district'),st=q.get('station'),cm=q.get('community'),aj=q.get('anjuke'),pj=q.get('project');
+  const b=q.get('board'),d=q.get('district'),st=q.get('station'),cm=q.get('community'),aj=q.get('anjuke'),fg=q.get('fang'),pj=q.get('project');
   try{
     if(b&&boardById[b]) selectItem({type:'board',key:b},true);
     else if(d&&districtByName[d]) selectItem({type:'district',key:d},true);
     else if(st&&stationByName[st]) selectItem({type:'station',key:st},true);
     else if(cm&&commByName[cm]) selectItem({type:'community',key:cm},true);
     else if(aj&&anjukeByName[aj]) selectItem({type:'anjukeCommunity',key:aj},true);
+    else if(fg&&fangByName[fg]) selectItem({type:'fangCommunity',key:fg},true);
     else if(pj&&projByName[pj]) selectItem({type:'project',key:pj},true);
     const dir=q.get('dir');
-    if(dir&&['community','anjuke','project','newhouse'].includes(dir)){
+    if(dir&&['community','anjuke','fang','project','newhouse'].includes(dir)){
       dirTab=dir;
       document.querySelectorAll('.dr-tab').forEach(btn=>btn.classList.toggle('is-active',btn.getAttribute('data-tab')===dir));
       document.getElementById('directory-drawer').classList.add('is-open');
