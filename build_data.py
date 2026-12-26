@@ -13,7 +13,7 @@ import math
 import os
 import statistics
 from collections import defaultdict
-from extra_data import build_extras, NEW_HOUSE_DISTRICT, MARKET_SNAPSHOT
+from extra_data import build_extras, NEW_HOUSE_DISTRICT, MARKET_SNAPSHOT, SECOND_HAND_MARKET
 from geo_enrich import load_anjuke_communities, make_locator
 try:
     from real_history import DISTRICT_MONTHS_REAL
@@ -582,6 +582,7 @@ atlas = {
     'newProjects': NEW_PROJECTS_LIST,
     'newHouseDistrict': NEW_HOUSE_DISTRICT,
     'marketSnapshot': MARKET_SNAPSHOT,
+    'secondHandMarket': SECOND_HAND_MARKET,
     'shangquan': SHANGQUAN,
     'harvestedCommunities': HARVESTED,
     'subway': {'stations': STATION_GEO, 'lines': SUBWAY_LINES},

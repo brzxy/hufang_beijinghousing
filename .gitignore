@@ -11,6 +11,8 @@ __pycache__/
 
 # 采集过程与本地临时文件
 data/aj_communities.jsonl
+data/fang_communities.jsonl
+data/fang_harvest_status.json
 _test_*
 _check.js
 _edge_tmp/

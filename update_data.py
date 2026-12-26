@@ -82,22 +82,35 @@ def replace_dict(src, var_name, new_map):
     return src[:m.start()] + m.group(1) + '\n' + body + m.group(3) + src[m.end():]
 
 
-def run_update(min_ok=14, force=False):
+def run_update(min_ok=14, force=False, progress_cb=None):
+    def emit(step, percent, detail, done=0, total=16):
+        if progress_cb:
+            try:
+                progress_cb(step, percent, detail, done, total)
+            except Exception:
+                pass
+
     now = time.time()
     if not force and _CACHE['result'] and now - _CACHE['at'] < 60:
         return _CACHE['result']
 
     # 通道一：安居客移动端 16 区逐月（串行，同源最新挂牌价；连续失败即熔断切换）
+    emit('连接数据源', 4, '安居客移动端 · 16区2026逐月挂牌均价')
     monthly, source = {}, '安居客'
     consecutive_fail = 0
-    for name, pin in PIN_MAP.items():
+    for i, (name, pin) in enumerate(PIN_MAP.items()):
         mm = fetch_anjuke(pin)
         if mm:
             monthly[name] = mm
             consecutive_fail = 0
+            emit('抓取安居客逐月房价', 5 + 45 * (i + 1) / len(PIN_MAP),
+                 f'{name} · 获取 {len(mm)} 个月数据（{i + 1}/{len(PIN_MAP)}）', i + 1, len(PIN_MAP))
         else:
             consecutive_fail += 1
+            emit('抓取安居客逐月房价', 5 + 45 * (i + 1) / len(PIN_MAP),
+                 f'{name} · 暂无响应（{i + 1}/{len(PIN_MAP)}）', i + 1, len(PIN_MAP))
             if consecutive_fail >= 3:
+                emit('切换备用数据源', 50, '主数据源连续限流，改用58同城')
                 break
         time.sleep(1.2)
     if len(monthly) >= min_ok:
@@ -114,34 +127,43 @@ def run_update(min_ok=14, force=False):
                       for name, arr in new_months.items()}
     else:
         # 通道二：58同城 16 区十年年度 + 2026 逐月
+        emit('切换备用数据源', 52, '58同城 · 16区年度与逐月均价')
         monthly = {}
         annual_upd = {}
         fail58 = 0
-        for short, rid in ID_MAP.items():
+        for i, (short, rid) in enumerate(ID_MAP.items()):
             res = fetch_58(rid)
             if res:
                 annual_upd[short + '区'] = res[0]
                 monthly[short + '区'] = res[1]
                 fail58 = 0
+                emit('抓取58同城分区数据', 52 + 33 * (i + 1) / len(ID_MAP),
+                     f'{short}区 · 获取12个月数据（{i + 1}/{len(ID_MAP)}）', i + 1, len(ID_MAP))
             else:
                 fail58 += 1
+                emit('抓取58同城分区数据', 52 + 33 * (i + 1) / len(ID_MAP),
+                     f'{short}区 · 暂无响应（{i + 1}/{len(ID_MAP)}）', i + 1, len(ID_MAP))
                 if fail58 >= 3:
                     break
             time.sleep(1.2)
         if len(monthly) < min_ok:
             res = {'ok': False, 'updated': len(monthly), 'total': len(PIN_MAP),
                    'message': '数据源暂时限流，稍后重试'}
+            emit('更新未完成', 100, res['message'], len(monthly), len(PIN_MAP))
             return res
         new_months = monthly
         new_annual = annual_upd
         source = '58同城'
 
+    emit('写入最新分区数据', 88, f'已校验 {len(new_months)} 区数据，写回分区均价常量')
     path = f'{BASE}/build_data.py'
     src = open(path, encoding='utf-8').read()
     src = replace_dict(src, 'DISTRICT_MONTHS_2026', new_months)
     src = replace_dict(src, 'DISTRICT_ANNUAL', new_annual)
     open(path, 'w', encoding='utf-8').write(src)
+    emit('重建数据快照', 93, '整合房源、商圈、地铁与小区档案')
     subprocess.run([sys.executable, path], check=True, cwd=BASE)
+    emit('生成单文件网页', 97, '注入最新数据快照到京房价网页')
     tpl = open(f'{BASE}/atlas_template.html', encoding='utf-8').read()
     data = open(f'{BASE}/beijing_atlas_data.js', encoding='utf-8').read().strip()
     out = tpl.replace('__ATLAS_DATA__', data)
